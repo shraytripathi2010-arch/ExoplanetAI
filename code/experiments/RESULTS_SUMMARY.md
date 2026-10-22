@@ -1246,6 +1246,142 @@ AUC ≤ 0.55 and CI upper ≤ 0.58):
 **Verdict: the full build was not started.** The next step is a re-pilot with
 RUWE and NSS added to the matching, and the full NSS code from VizieR.
 
+**RE-PILOT v2, GAIA-MATCHED (2026-10-18).** Files: `data/negpilot/v2/`.
+- **Calipers added:** RUWE bin and NSS (0 vs > 0).
+- **Gaia source:** VizieR over GET at epoch-2016 positions. This reproduces
+  `training.csv` exactly for 40 of 40 parity stars, 36 of 36 non-zero NSS codes
+  and 295 of 295 planets. A J2000-position cone had missed 29 high-proper-motion
+  planets.
+- **Pairs:** 231 (148 kept from v1, 83 new).
+- **Gates, all PASS:** provenance 0.484, star-only 0.493, Teff/R★ 0.461, Gaia
+  0.493. Full-feature variants pass too.
+- **fe3fa82f:** AUC 0.445 for detected planets vs matched no-transit stars; 91%
+  of them score ≥ 0.5. Recovered injected transits lower the score (AUC 0.302).
+
+**BUILD, PHASE A AND THE CAMERA CALIPER (2026-10-18 to 2026-10-21).** Files:
+`data/negbuild/` (gitignored); numbers in `results/*.txt`. MAST and VizieR GET only;
+`training.csv`, `models/` and the live DB untouched.
+
+**Camera is a provenance variable the six calipers missed.** Phase A matched sector,
+Tmag, Teff, R★, contamination, RUWE bin and NSS, but not camera.
+
+| | cameras 1–2 | camera 4 |
+|---|---|---|
+| detected planets | 63% | |
+| matched negatives | 45% | 30% |
+
+- **Effect:** camera alone separates them at AUC 0.593. Camera 4 points at the
+  ecliptic pole, where 2-min targets are densest.
+- **Cleaning losses vary by camera,** so camera leaked into the provenance gate
+  through the points-removed column.
+- **Camera source:** tess-point (temp venv, run before download). It agrees with
+  the FITS headers for 1,827 of 1,829 negatives and 593 of 593 planets, on camera
+  and CCD.
+
+**Two more provenance leaks found on the way:**
+- **Cadence.** 80 of the 995 detected planets have non-2-min light curves: 58 at
+  20 s, 17 at 30 min, 5 at 10 min. Every negative is 2-min. Eligible positives are
+  now 2-min only.
+- **`pct_removed` carries the transit itself.** Within 2-min stars the
+  quality-flag share is equal (6.68% vs 6.65%). The difference is the 5-MAD
+  outlier clip trimming deep transits. The provenance gate now uses the
+  quality-flag share instead.
+
+**FAILED APPROACH, do not repeat: subsampling negatives after the draw.**
+- **What was tried:** each sector's negatives were subsampled so their camera mix
+  matched the planets'.
+- **Results** (200 permutations):
+
+  | composition | provenance-gate AUC |
+  |---|---|
+  | (a) matched planets | 0.551 / 0.556 (FAIL) |
+  | (b) all eligible planets | 0.632 / 0.620 (FAIL) |
+
+  Star-only, Teff/R★ and Gaia passed throughout.
+- **Why (a) failed:**
+  - 17–25 sectors lost all their negatives (a camera with planets had none) but
+    kept their planets. The sector mix diverged (total-variation distance 0.22,
+    59 planets in sectors with no negatives).
+  - Random subsampling broke the pair matching: 229 planets kept none of their own
+    negatives, and Tmag, contamination and crowding separated again (univariate
+    0.53–0.54).
+- **Why (b) failed, structurally:** the unmatched planets are fainter and more
+  crowded than the negatives (crowding flux ratio median 0.019 vs 0.008, Tmag 11.4
+  vs 10.8), so no subsample fixes them: 0.590 even after restriction.
+- **Rule:** match at the pair level during the draw; never rebalance afterwards.
+
+**OPEN ITEM: the 5-MAD clip removes transit points.** `02` / `06` clean the raw flux
+with a 5×MAD sigma clip before flattening, so deep transits lose in-transit points.
+
+| group | > 1% of points clipped | > 5% |
+|---|---|---|
+| training planets | 223 of 4,331 (5.1%) | 26 |
+| … detected | 193 of 956 (20.2%) | |
+| … undetected | 30 of 3,375 (0.9%) | |
+| training FPs | 84 of 1,138 (7.4%) | 6 |
+| pool featured stars | 33 of 2,454 (1.3%) | 14 |
+| the 296 candidates | 5 (1.7%) | 2 |
+
+- **Detected planets by TLS depth:** 12% (below 1,000 ppm), 28% (1,000–3,000),
+  23% (3,000–10,000), 10% (above 10,000 ppm) have over 1% clipped.
+- **The 5 candidates:** TIC 372300399 (24.8%), 464422047 (12.3%), 370134610
+  (2.7%), 220506705 (2.6%), 160702612 (1.1%).
+- **Status:** not changed. Any fix changes the training features and needs its
+  own evaluation.
+
+**OPEN ITEM: `06` loses or mismatches Gaia for high-proper-motion stars.** `06`
+matches VizieR I/355 within 3″ of the TIC J2000 position. VizieR's distances are at
+epoch 2016, so stars that have moved more than 3″ since 2000 are lost or
+mismatched. Re-looked-up at positions moved to epoch 2016:
+
+| sample | same | lost | changed | missing either way |
+|---|---|---|---|---|
+| all 545 pool stars faster than 50 mas/yr | 445 | **84** | **11** | 5 |
+| 100 random slower stars | 100 | 0 | 0 | 0 |
+
+- **Lost:** proper motion ≥ 63 mas/yr (median 280); 22 have RUWE ≥ 1.4 and 9 have
+  NSS > 0.
+- **Changed:** `06` matched a different source.
+- **The 296 candidates: 10 lost, 0 changed.** TIC 394134589, 222012610,
+  327710327, 314017939, 161265576, 324497887, 197054642, **325220064** (RUWE 29.8,
+  NSS 1: a likely binary scored with an imputed value), 229152539, 260795157.
+- **Fix, not applied:** query at epoch-2016 positions (TIC position + TIC proper
+  motion). Training values were matched with roughly epoch-2016 catalogue
+  coordinates, which is why the planets reproduce exactly.
+
+**REDRAW WITH CAMERA AS THE SEVENTH CALIPER (2026-10-21).**
+- **Eligible planets:** 833 (2-min, full features by `06`'s rule, sector and
+  camera known; 28 sectors computed in memory because the cached sector map
+  predates the label-watch rows).
+- **Candidates:** camera from tess-point before any download; cached per-sector
+  TIC and VizieR data used first.
+- **k per planet:** 3 for 250, 2 for 94, 1 for 118, **0 for 371**.
+- **Negatives:** 1,056, of which 519 kept from phase A, 7 reassigned and 530 new;
+  1,003 have full features. The FITS-header camera matches the planet's for 1,055
+  of 1,056.
+- **Composition:** the 462 matched planets with only their own negatives; no
+  subsampling.
+
+**Gates** (200 permutations; provenance uses the quality-flag share and camera):
+
+| gate | all own negatives | full-feature |
+|---|---|---|
+| provenance | 0.506 [0.473, 0.539] PASS | 0.511 [0.479, 0.541] PASS |
+| star-only | 0.506 PASS | 0.485 PASS |
+| **Teff/R★** | **0.551 [0.520, 0.583] FAIL** (p 0.005) | 0.506 [0.472, 0.538] PASS |
+| Gaia | 0.457 PASS | 0.467 PASS |
+
+- **The Teff/R★ failure is marginal.** Across 10 CV seeds it is 0.504–0.551 with
+  all negatives and 0.501–0.543 full-feature: a weak residual of about 0.52 in
+  both, with univariate Teff and R★ at 0.50. The main composition's seed-0 value
+  crosses the CI ceiling (0.58) by 0.003.
+- **`training_v2.csv` NOT built** (stop rule).
+
+**DECISION PENDING:**
+- adopt the full-feature composition, which passes all four;
+- or gate on the mean over CV seeds instead of seed 0;
+- or tighten the Teff/R★ calipers and redraw.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
