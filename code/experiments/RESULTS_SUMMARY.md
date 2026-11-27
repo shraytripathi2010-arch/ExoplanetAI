@@ -1658,6 +1658,96 @@ resumable, aimed at under ~6 h.
 - No promotion, no pool rescore, no live-app change.
 - No writes to `training.csv`, `models/best_model.joblib`, the live DB or `06`.
 
+### O.2 RESULT (2026-11-27): five of six targets pass; T5 fails. Not promoted.
+
+**Run.**
+- v2 trained with the O.1 recipe on the 862 train rows (356 planets, 506 no-transit).
+- Saved to `models/v2_candidate/model.joblib` (md5 `f7c18661`) with `manifest.json`
+  (training file md5, recipe, hyperparameters, feature list). Untracked; candidate only.
+- Injection and masking: 1,956 pipeline runs on 6 workers (T2 1,500, T3 99, C.4 360),
+  14:15 to 17:56 (3 h 41 min).
+  - 0 errors, 0 Rp/R★ caps; disk never below 41.5 GiB free.
+  - All light curves were local; no downloads.
+- Unchanged throughout: `best_model.joblib` fe3fa82f, `training.csv` 60cc60e2.
+- Code: `data/negbuild/code/{train_v2,inject_build,evaluate_v2,diag_t5}.py`.
+- Outputs: `data/negbuild/results/{train_v2.json,eval_v2.txt,eval_v2.json,eval_t2_rows.csv,eval_t3_rows.csv,diag_t5.txt}`.
+
+**Results (identical rows for both models):**
+
+| target | v2 (95% CI) | fe3fa82f | v2 |
+|---|---|---|---|
+| T1 detection: AUC ≥ 0.80, paired ci_lo > 0 | 0.962 [0.938, 0.982]; Δ +0.505 [+0.442, +0.572]; 12/12 resamples (0.949–0.965) | 0.457 | **PASS** |
+| T2 injection: (b) ≥ 0.90 at SNR 10–40, (a) rising | (b) 0.804 / 0.935 / 0.965 / 0.984 / 0.995 at SNR 7/10/15/20/40; (a) 0.574 / 0.756 / 0.877 / 0.934 / 0.980 | (b) 0.383 / 0.310 / 0.285 / 0.274 / 0.291 | **PASS** |
+| T3 masked: median drop ≤ −0.30, ≥ 80% drop | −0.778 [−0.811, −0.711]; 96% [92, 99] drop | +0.006; 45% | **PASS** |
+| T4 recall at 5% false alarms ≥ 70% | 84.8% [77.8, 91.9] (τ 0.489, FAR 4.8%) | 2.0% [0.0, 5.1] | **PASS** |
+| T5 undetected vs no-transit in [0.43, 0.57] | 0.748 [0.719, 0.777] | 0.742 | **FAIL** |
+| T6 pool: Spearman(score, visibility) > 0, CI excl. 0 | +0.146 [+0.023, +0.260] | −0.147 | **PASS** |
+
+**T2 detail.**
+- TLS recovery rose with SNR: 20%, 54%, 76%, 84% and 91% at SNR 7, 10, 15, 20 and 40.
+- Median injected depth: 502, 716, 1,071, 1,422 and 2,821 ppm.
+- Scoreable injections: 286–297 of 300 per level.
+- (a) CIs: SNR 7 [0.546, 0.603], SNR 10 [0.721, 0.788], SNR 15 [0.850, 0.903], SNR 20 [0.911, 0.953],
+  SNR 40 [0.968, 0.989].
+- FAIL signal ((b) < 0.70 at SNR 20 or 40) not triggered.
+- v2's median p change from injection was +0.69 at SNR 15 and +0.83 at SNR 40.
+- fe3fa82f scored injected stars slightly *lower* than the same stars uninjected
+  ((a) 0.48 → 0.30 as SNR rises).
+
+**T3 detail.**
+- 96 of 99 scoreable; 3 pipeline failures (odd/even depth not computable).
+- TLS runs per star: 1 run 63, 2 runs 29, 3 runs 1, 4 runs 6. Three stars were still at a
+  known period after the 4th run.
+- v2 median p fell from 0.919 to 0.092. fe3fa82f's median p went from 0.943 to 0.951.
+
+**T5 failure.** v2 separates undetected test planets from the no-transit stars:
+- Eligible (551): AUC 0.748.
+- All (691): 0.739.
+- fe3fa82f is about the same: 0.742 and 0.717.
+
+The undetected planets' light curves are much noisier. Diagnostic (`diag_t5.txt`):
+- Median out-of-transit rms: 0.0075 vs 0.0020.
+- Univariate |AUC| of `var_oot_rms`: 0.635; of `var_ls_amp`: 0.639.
+- Resampling the no-transit stars to the undetected planets' noise-quintile mix lowers v2's
+  AUC to 0.642, still outside the band.
+- Within noise quintiles v2's AUC is 0.63–0.75, highest (0.745) in the quietest quintile.
+- Most likely explanation, not proven: part noise-composition mismatch, and part real
+  sub-threshold transit signal in the quiet stars. T5 was pre-registered as a sanity check that
+  the model is not merely separating "planet host" from "not"; it fails as written.
+
+**Reference only (not targets).**
+- **Planets vs FPs** (99 test planets vs 257 test FPs):
+  - v2 0.757 [0.696, 0.814], fe3fa82f 0.890 [0.849, 0.923].
+  - Median FP p: v2 0.637, fe3fa82f 0.293.
+  - v2 is a transit detector, not a vetter: it scores FPs, which have real dips, highly.
+- **Pool:** v2's median score on the 296 vetted pool stars is 0.204; 14% score ≥ 0.5
+  (fe3fa82f 80%). Not rescored or written anywhere.
+- **C.4 completeness preview** (first 20 stars of the T2 draw). Share of stars recovered,
+  TLS / TLS and v2 p > 0.489:
+
+  | Rp | P 2 d | P 5 d | P 10 d |
+  |---|---|---|---|
+  | 1 R⊕ | 0.05 / 0.00 | 0.00 / 0.00 | 0.00 / 0.00 |
+  | 2 R⊕ | 0.40 / 0.25 | 0.25 / 0.20 | 0.10 / 0.10 |
+  | 3 R⊕ | 0.75 / 0.65 | 0.55 / 0.50 | 0.30 / 0.25 |
+  | 4 R⊕ | 0.70 / 0.70 | 0.70 / 0.65 | 0.45 / 0.45 |
+  | 6 R⊕ | 0.80 / 0.80 | 0.80 / 0.75 | 0.50 / 0.50 |
+  | 10 R⊕ | 0.90 / 0.90 | 0.80 / 0.75 | 0.65 / 0.55 |
+
+  - TLS, not the model, is the main limit: v2 loses at most 0.15 of what TLS recovers in any
+    cell.
+  - One star recovered nothing at any radius; three recovered only at 10 R⊕.
+
+**Verdict.**
+- T1, T2, T3, T4 and T6 pass; T5 fails. Not all pre-registered targets pass, so v2 is **not
+  a promotion candidate as built**.
+- v2 responds to a transit: its score rises with injected SNR and falls when the transit is
+  masked. fe3fa82f does neither.
+- But v2 also separates undetected planet hosts from no-transit stars about as well as
+  fe3fa82f does, partly through light-curve noise. Its detection scores are therefore not
+  purely "transit present".
+- Nothing promoted, the pool not rescored, the live app untouched. Production stays fe3fa82f.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
