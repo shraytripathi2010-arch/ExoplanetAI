@@ -1503,6 +1503,161 @@ remaining options:
 - option 1: gate only the rows a build adds, and record the FP leak as pre-existing;
 - option 3: keep FPs out of the no-transit experiment.
 
+## O. A DETECTION MODEL: DETECTED PLANETS VS MATCHED NO-TRANSIT STARS -- added 2026-11-27
+
+**Option 3 chosen (2026-11-27).** FPs stay out of training; they are evaluated only.
+Production stays `fe3fa82f`. New model files go only to `models/v2_candidate/`. Code and
+data: `data/negbuild/` (gitignored).
+
+**The training set: `data/negbuild/training_v2.csv`** (`build_training_v2_det.py`; base
+`training.csv` `60cc60e2`).
+- **Label 1:** the 455 matched detected planets with full features. Their rows are the
+  original `training.csv` lines, byte-identical, with `,detected_planet` appended.
+- **Label 0:** those planets' own 1,003 full-feature matched no-transit negatives, as new
+  rows in `training.csv`'s 51 columns with `,matched_no_transit` appended.
+- **No FPs.**
+- **Split:** `05.split_by_host`. Existing rows keep their frozen side; all new rows go by the
+  hash rule. None of the new TICs matches a `training.csv` star.
+
+| label_source | train | test | total |
+|---|---|---|---|
+| detected_planet (label 1) | 356 | 99 | 455 |
+| matched_no_transit (label 0) | 506 | 497 | 1,003 |
+| all | 862 | 596 | 1,458 |
+
+- **Class balance:** train 41.3% planets, test 16.6%, overall 31.2%.
+- **Eval file: `eval_v2.csv`.** It holds every other `training.csv` row (original line plus
+  `eval_reason`):
+
+  | eval_reason | train | test |
+  |---|---|---|
+  | undetected planet | 2,738 | 691 |
+  | detected planet not matched | 413 | 127 |
+  | FP | 957 | 257 |
+  | new planet (the 14 appended since 2026-11-06) | 6 | 8 |
+
+- **The 98 FAs are not included.** `grp_FA_98.csv` lacks 12 of the 33 features (chi2red,
+  shape, variability, Gaia).
+
+**Gates on exactly this file (`gates_v2.py`, 200 permutations), ALL PASS:**
+
+| gate | AUC [95% CI] | p |
+|---|---|---|
+| provenance | 0.503 [0.471, 0.534] | 0.465 |
+| star-only | 0.485 [0.453, 0.517] | 0.720 |
+| Teff/R★ | 0.506 [0.472, 0.538] | 0.390 |
+| Gaia | 0.467 [0.436, 0.500] | 0.920 |
+
+### O.1 PRE-REGISTERED TARGETS (committed before any v2 training)
+
+**Models compared on identical rows:**
+- **v2:** production's exact recipe, `CalibratedClassifierCV(clone(fe3fa82f.estimator),
+  cv=5, method="sigmoid")`. That is the Optuna HGB and median imputer, on the same 33
+  features via `05.build_feature_matrix`, fitted on the 862 train rows of
+  `training_v2.csv`.
+- **fe3fa82f:** `models/best_model.joblib`, unchanged.
+- **Test set:** the 99 test planets were on fe3fa82f's test side too. The 497 test no-transit
+  stars are new to both models.
+
+**T1 detection.**
+- Rows: the 99 test planets vs the 497 test no-transit stars.
+- **Pass:** v2 AUC ≥ 0.80 AND paired bootstrap (1,500 resamples, seed 42, the
+  `crowding_validate.paired_boot` routine) of AUC(v2) − AUC(fe3fa82f) has ci_lo > 0.
+- Judged on the main fit.
+- **Stability:** 12 resampled fits (bootstrap of the train rows, seeds 1000–1011). Report
+  how many of the 12 meet both conditions; the promotion bar's standard is 12/12.
+
+**T2 injection.**
+- **Sample:** 300 of the 497 test no-transit stars, drawn with `RandomState(2026)` from the
+  sorted host list.
+- **Geometry:** one per star, shared by all five SNR levels, seeded by the TIC.
+  - P log-uniform in [1, 10] d; b uniform in [0, 0.7]; T0 uniform in one period.
+  - At least 2 transits, each with at least 3 cleaned in-transit points; otherwise redraw.
+  - batman, circular orbit, quadratic limb darkening (0.40, 0.26), a/R★ from the star's TIC
+    R★/M★.
+- **SNR** = δ/σ × √N_in, solved for Rp/R★ by bisection (capped at 0.5; achieved SNR
+  recorded):
+  - δ = 1 − min(model);
+  - σ = 1.4826 × MAD of the star's cleaned uninjected flux;
+  - N_in = the number of cleaned time stamps where model < 1.
+- **Levels:** SNR 7, 10, 15, 20, 40.
+- **Injection:** multiply the raw `pdcsap_flux` by the model; errors and quality flags are
+  unchanged.
+- **Pipeline:**
+  - `06.clean_light_curve`, then `06.compute_all_features` (the star's R★/M★);
+  - variability on the injected raw curve;
+  - star, crowding and Gaia columns taken from the star's own row.
+- **Uninjected score:** the star's `training_v2.csv` row, which the same pipeline produced.
+- **TLS-recovered:** TLS period within 1% of P_inj × {1, 2, ½, 3, ⅓}, the same rule that
+  defined "detected".
+- **AUC per level:** injected vs the same stars uninjected.
+  - (a) all scoreable injections;
+  - (b) TLS-recovered injections only;
+  - pipeline failures counted and reported;
+  - CI from 2,000 star-level paired resamples.
+- **Pass:**
+  - (b) AUC ≥ 0.90 at each of SNR 10, 15, 20 and 40;
+  - and (a) rises with SNR: no step down larger than 0.02 between consecutive levels, and
+    AUC(40) > AUC(7).
+- **FAIL signal:** (b) AUC < 0.70 at SNR 20 or 40. That would mean the 33 TLS features cannot
+  express "transit present": the limit is the features, not the labels.
+
+**T3 masked control.**
+- **Sample:** the 99 test planets, from their own raw files. Known periods K = every archive
+  `pl_orbper` of the host (`nasa_pscomppars_cache.csv`, by host name or TIC), plus every TOI
+  period for the host's TIC that is not FP or FA.
+- **Windows:**
+  - The training row's TLS signal, masked at period min(P_TLS, the matched period in K) from
+    its T0.
+  - Each window is ±1.0 × the TLS duration.
+- **Fill:** each raw point in a window becomes m × (1 + r), using unmasked quality-0 points
+  within ±0.5 d (widened to 1 or 2 d below 20 points):
+  - m = their median;
+  - r = a seeded draw from their residuals.
+- **Iteration:**
+  - Re-run cleaning, TLS and variability on the filled raw curve.
+  - If the new TLS period still matches K (the detection rule), add that signal's windows
+    and repeat; at most 4 TLS runs per star.
+  - The last run's features are used.
+- **Drop** = p(masked) − p(original row).
+- **Pass:** median drop ≤ −0.30 AND at least 80% of scoreable stars drop. Pipeline failures
+  are reported, not counted.
+
+**T4 blind yield.**
+- Threshold τ = the 95th percentile ("higher") of each model's own scores on the 497 test
+  no-transit stars.
+- Recall = share of the 99 test planets scoring > τ; the achieved false-alarm rate is
+  reported too.
+- CI: 2,000 stratified resamples.
+- **Target:** v2 recall ≥ 70%.
+
+**T5 sanity.**
+- Rows: test-side undetected planets with a 2-min PDCSAP light curve and full features
+  (551), vs the 497 test no-transit stars.
+- **Pass:** v2 AUC within 0.50 ± 0.07, i.e. [0.43, 0.57].
+- Secondary: all 691 test-side undetected planets.
+
+**T6 pool.**
+- Rows: the 296 vetted pool stars. Model inputs from `audit/vetting/pool_features.csv`
+  (fe3fa82f reproduces their stored p to 1e-16); visibility ratio from `per_star.csv`.
+- **Pass:** Spearman ρ(v2 score, visibility) > 0, with a 95% bootstrap CI (2,000 resamples)
+  that excludes 0.
+- fe3fa82f's ρ is −0.147 (section M).
+
+**Reference only, not targets:**
+- Planets vs FPs: the 99 test planets vs the 257 test-side FPs, both models.
+- **C.4 completeness preview:**
+  - 20 stars: the first 20 of the T2 draw;
+  - Rp = 1, 2, 3, 4, 6, 10 R⊕ at P = 2, 5, 10 d, one injection each;
+  - recovery = TLS-recovered, and the model's own recovery = TLS-recovered and v2 p > τ (T4).
+
+**Budget:** about 2,000 TLS runs (1,500 for T2, ~100–400 for T3, 360 for C.4) on 6 workers,
+resumable, aimed at under ~6 h.
+
+**Hard limits:**
+- No promotion, no pool rescore, no live-app change.
+- No writes to `training.csv`, `models/best_model.joblib`, the live DB or `06`.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
