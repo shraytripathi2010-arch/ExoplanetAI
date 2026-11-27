@@ -1444,6 +1444,65 @@ no downloads. Code: `data/negbuild/code/fp_eligibility.py`, `whole_gates.py`; nu
   which existing rows train);
 - or keep FPs out of the no-transit experiment entirely.
 
+**OPTION 2: FPs MATCHED TO THE PLANETS (2026-11-27).** Local data only, no downloads. Code:
+`data/negbuild/code/fp_match.py`, `fp_match_gates.py`; numbers in `results/fp_match.txt`
+and `results/fp_match_gates.txt`.
+- **The FP leak** (from the 2026-11-26 entry). Medians, eligible FPs vs matched planets:
+  - R★ 1.48 vs 0.92;
+  - Teff 5,993 vs 5,529 K;
+  - TIC contamination 0.100 vs 0.015.
+
+  Planets vs FPs alone scores 0.82.
+- **Option chosen: 2, match the FP side to the planets.** It is the only one of the three
+  options that tries to remove the leak at its source. Option 1 records the leak; option 3
+  avoids it.
+- **`training.csv` committed first** (`e46b64c6`): the 20 scheduler rows (14 planets, 6 FPs),
+  md5 `60cc60e2`. The first 5,632 lines are identical to `571123dd`. No duplicate hosts, and
+  no appended TIC matches an existing star.
+- **Calipers mirror the planet-negative draw:** same sector, same camera, Teff ±150 K,
+  R★ ±15% and the contamination bin, with missing contamination as its own bin. Teff and R★
+  use the model's own columns. Up to 3 FPs per planet; each FP is used once.
+
+| matching | FPs (of 772) | test FPs | planets with ≥ 1 FP (of 455) |
+|---|---|---|---|
+| **as specified** | **17** | **4** | 16 |
+| sensitivity: no sector/camera calipers | 407 | 103 | 278 |
+| same, plus RUWE bin and NSS flag calipers (count only) | 269 | 73 | 210 |
+
+Gates, as specified (200 permutations):
+
+| gate | 455 planets vs 17 FPs + 1,003 matched | 455 planets vs 17 FPs |
+|---|---|---|
+| provenance | 0.492 [0.461, 0.524] PASS | **0.474 [0.316, 0.643] FAIL** |
+| star-only | 0.495 [0.464, 0.528] PASS | **0.589 [0.438, 0.737] FAIL** |
+| Teff/R★ | 0.520 [0.486, 0.552] PASS | **0.559 [0.436, 0.676] FAIL** |
+| Gaia | 0.453 [0.424, 0.483] PASS | **0.632 [0.500, 0.757] FAIL** (p 0.065) |
+
+- **As specified, too few FPs survive.** Same sector and camera leaves 17 FPs. Counting FPs
+  within calipers of any planet: sector only 40, camera only 271, neither 425.
+  - The whole composition passes only because 17 FPs are 1.7% of label 0.
+  - Planets vs FPs fails on width. Its permutation null's 95th percentile (0.63–0.66) is
+    already above the 0.58 ceiling.
+  - 4 test FPs is far below the ~100 needed for a planets-vs-FP evaluation worth trusting.
+- **Sensitivity (not gated, no permutations): the leak shrinks but stays.**
+  - Whole composition: star-only 0.557 [0.528, 0.584] FAIL.
+  - Planets vs 407 FPs: provenance 0.72, star-only 0.74, Teff/R★ 0.60, Gaia 0.62.
+  - The 278 covered planets vs their FPs: Teff/R★ 0.500, so the calipers work on what they
+    match. Provenance is still 0.677, star-only 0.700 and Gaia 0.639.
+- **Drivers after matching:**
+  - *Coverage.* 177 small-star planets have no FP within calipers.
+  - *Caliper edge.* Matched FPs sit at the top of the calipers: R★ 1.20 vs 1.08, contamination
+    0.063 vs 0.035.
+  - *Gaia binarity.* RUWE ≥ 1.4 for 22% of matched FPs vs 2.5% of their planets; NSS > 0 for
+    12% vs 0%. Many TOI FPs are eclipsing binaries or blends, so this gap is probably partly
+    real astrophysics, not provenance. Adding RUWE/NSS calipers leaves 73 test FPs.
+- **`training_v2.csv` NOT built** (stop rule: 4 of 4 planets-vs-FP gates fail; 4 test FPs).
+
+**DECISION PENDING:** option 2 is not feasible with these calipers at ~100 test FPs. The
+remaining options:
+- option 1: gate only the rows a build adds, and record the FP leak as pre-existing;
+- option 3: keep FPs out of the no-transit experiment.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
