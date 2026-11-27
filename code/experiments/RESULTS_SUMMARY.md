@@ -1382,6 +1382,68 @@ mismatched. Re-looked-up at positions moved to epoch 2016:
 - or gate on the mean over CV seeds instead of seed 0;
 - or tighten the Teff/R★ calipers and redraw.
 
+**WHOLE COMPOSITION WITH FPs RESTRICTED TO 2-MIN PDCSAP (2026-11-26).** Local data only,
+no downloads. Code: `data/negbuild/code/fp_eligibility.py`, `whole_gates.py`; numbers in
+`results/whole_gates.txt`.
+- **Base changed.** The base is the current `training.csv` (md5 `60cc60e2`, 5,652 rows),
+  not `571123dd`. The retrain pipeline appended 20 label-watch rows between 2026-11-06 and
+  2026-11-20 (14 planets, 6 FPs). The first 5,632 data lines are byte-identical to
+  `571123dd`. None of the 20 rows is a drawn negative, a candidate or a pool star. Retrain
+  attempt 6 was not promoted (CI [−0.0013, +0.0038]), so the model is still `fe3fa82f`.
+- **FP eligibility: 772 of 1,214 rows.** Filter counts:
+
+  | filter | rows |
+  |---|---|
+  | 2-min cadence | 969 |
+  | PDCSAP flux | 1,200 |
+  | full features (`06` rule) | 1,034 |
+  | all three | 821 |
+  | sector known (51 computed in memory) | 794 |
+  | camera known (cached SPOC FITS header) | 772 |
+
+  The 49 rows that lack a sector or camera would need tess-point, which needs a download.
+- **Composition:**
+  - label 1: 455 matched detected planets (full-feature);
+  - label 0: 772 FPs plus 1,003 matched no-transit stars;
+  - 20.4% planets.
+
+**Gates** (200 permutations; the planets-vs-FPs column is inherited leakage, not a gate):
+
+| gate | whole composition | planets vs FPs only |
+|---|---|---|
+| **provenance** (quality-flag share, camera) | **0.557 [0.529, 0.585] FAIL** | 0.817 [0.792, 0.840] |
+| **star-only** | **0.614 [0.588, 0.639] FAIL** | 0.821 [0.798, 0.844] |
+| **Teff/R★** | **0.589 [0.562, 0.617] FAIL** | 0.729 [0.700, 0.757] |
+| Gaia | 0.529 [0.500, 0.557] PASS (p 0.09) | 0.633 [0.604, 0.664] |
+
+- **The FPs drive the failures. The matched negatives do not.** Medians:
+
+  | group | R★ | Teff (K) | TIC contratio |
+  |---|---|---|---|
+  | FPs | 1.48 | 5,993 | 0.100 |
+  | planets | 0.92 | 5,529 | 0.015 |
+  | matched no-transit | 0.93 | 5,520 | 0.014 |
+
+  - Planets vs FPs, univariate: R★ 0.739, contratio 0.736, Teff 0.687,
+    `crowd_flux_ratio_max` 0.672, sector 0.63.
+  - FP contratio is missing for 21.9% of FPs, against 8.6% of planets and 7.4% of
+    matched stars.
+  - The matched negatives alone pass all four gates (full-feature variant, 2026-10-21).
+  - Mixing them in only dilutes the FP signal, from 0.82 to 0.61.
+- **Restricting FPs to 2-min PDCSAP does not remove the leak.** TOI FPs are larger,
+  hotter and more contaminated stars than planet hosts. That property is in `training.csv`
+  today, and so in `fe3fa82f`'s training data.
+- **`training_v2.csv`, the eval file and the MDE: NOT built or computed** (stop rule). The
+  14 planets appended since `571123dd` have no matched negatives; a build would have put
+  them in the eval file as unmatched.
+
+**DECISION PENDING:**
+- gate only the rows a build adds (planets vs matched no-transit, which passes), and record
+  the planets-vs-FP leakage as a known, pre-existing property;
+- or match or reweight the FP side to the planets on R★, Teff and contamination (changes
+  which existing rows train);
+- or keep FPs out of the no-transit experiment entirely.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
