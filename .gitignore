@@ -120,3 +120,9 @@ code/experiments/exofop_imaging_star.csv
 
 # Local Claude Code configuration (machine-specific; contains absolute paths)
 .claude/
+
+# v2 detection-model candidate (register section O): never promoted, not used
+# by the app. Rebuilt deterministically by data/negbuild/code/train_v2.py from
+# the gitignored data/negbuild/training_v2.csv; its manifest records the
+# training-file md5, recipe and feature list.
+models/v2_candidate/
