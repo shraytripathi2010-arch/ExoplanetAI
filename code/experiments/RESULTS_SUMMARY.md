@@ -2304,6 +2304,48 @@ reprocess plan is given.
   - the masking gate for long transits (C1, and C3 above 5 h);
   - residual variability on short transits (C2, and C3 below 3 h).
 
+### P.3 CLEANING V2.1 -- SPLIT, DESIGN ON DEV, PRE-REGISTRATION
+
+#### P.3a SPLIT (2026-11-28; committed before any v2.1 tuning)
+
+**Rule.**
+- `data/cleaning_v2_validation/code/split_p3.py` writes `split/split.csv` (both gitignored).
+- **u** = int(md5("P3split|" + host)[:15], 16) / 16^15.
+- **Strata:** primary group × cadence (20 s / 2 min / other) × duration bin (< 1.5 / 1.5–3 /
+  3–5 / > 5 h / unknown).
+- **Primary group:** T2, else DET, else UND, else POP.
+- Within each stratum, the hosts sorted by u: the first round(0.4 n) are **DEV**, the rest
+  **HOLDOUT**.
+- One row per host, so a host has the same part in every set it belongs to.
+- md5: `split.csv` d188e53df42aaeef9d124b1b45ffe26d; script 66cba965cc4d1a0da940d42eed40026d.
+
+**Sets.**
+
+| Set | Used by | Hosts | DEV | HOLDOUT |
+|---|---|---|---|---|
+| T2: no-transit stars, duration of the injected model | C3, C4 | 300 | 120 | 180 |
+| DET: detected planets, O.4 ephemeris duration | old C2 / secondary C2 | 995 | 398 | 597 |
+| C1 subset of DET (reference sig ≥ 5, depth > 0) | C1 | 885 | 356 | 529 |
+| UND: undetected transiting hosts with a TOI ephemeris | P.2's Y | 353 | 141 | 212 |
+| POP: random sample of confirmed transiting hosts | corrected C2 (P.3b) | 1,000 | 407 | 593 |
+
+**POP.** It is drawn without regard to 06's outcome.
+- **Universe:** the training positives (label 1: 995 detected, 3,429 undetected, 14 added later)
+  that have:
+  - a transiting archive planet (pscomppars tran_flag 1, by name or TIC, the O.4 rule);
+  - a local raw curve;
+  - at least one known period.
+- That gives 3,399 hosts (`split/pop_universe.csv`, md5 0e02c73960427f096dcc4878860e1c89).
+- **Sample:** the 1,000 lowest md5("P3pop|" + host). It contains 266 DET and 103 UND hosts.
+- **Duration** (used for strata only): the matching non-FP/FA TOI duration, else the b = 0
+  estimate for the shortest transiting period.
+
+**Not naive.** P.1/P.2 ran cleaning v2 on all of T2, DET and UND, so section P's results so far
+used both DEV and HOLDOUT.
+- P.2's post-hoc diagnosis, which motivated the v2.1 design grid, also saw every star.
+- The HOLDOUT is therefore unseen by any v2.1 configuration, but not by the design ideas.
+- C5's 100 FPs are outside the split. They are not used for tuning.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
