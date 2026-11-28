@@ -2504,6 +2504,114 @@ Part 4 runs anyway, so the corrected C2 is measured on unseen hosts.
 **FAIL.** Any of C1–C5 missed → report; do not reprocess. 06 stays the cleaning of record, and
 fe3fa82f stays in production. **PASS** → write a full reprocess plan; do not start it.
 
+### P.4 RESULT (2026-11-28): FAIL -- C2 (secondary) and C3 (SNR 20) missed; C1, C4 and C5 pass. Not reprocessed.
+
+**Module.** `code/cleaning_v21.py` as frozen in P.3b: md5 3b684d36208cc37b32196bc80de22fcc,
+commit 8a87cad1. Gate SDE ≥ 5, top peak, DUAL window. The harness refuses any other md5.
+
+**Run.** HOLDOUT only: 1,728 TLS jobs (DET 597, POP 442, Y 149, C3 360, C4 180).
+- 0 pipeline failures.
+- Job CPU time 17.2 h (DET 5.3, POP 5.0, C3 3.6, C4 1.9, Y 1.4).
+- C5 ran in memory before the run.
+
+**Wall time: 3.84 h**, in two segments. Clock time 12:54 → 16:46; P.3b estimated about 3.1 h.
+
+| Segment | Time | Workers | Jobs | Ended |
+|---|---|---|---|---|
+| 1 | 12:54:05 → 14:00:34 (1.11 h) | 6 | 588 | stopped by the 30 GiB disk guard |
+| 2 | 14:01:36 → 16:45:41 (2.73 h) | 4 | the other 1,140 | finished |
+
+- **Why segment 1 stopped:** swap grew to about 11 GiB under memory pressure (16 GiB RAM, 6 TLS
+  workers, other apps open). Swap shares the disk's free space. The run itself wrote no large
+  files; `tmp/` was empty.
+- **Segment 2** resumed the harness, which skips finished jobs. The worker count does not change
+  per-job results.
+- **A partial result was seen.** Before the stop was noticed, the analysis script was run once on
+  the 588 partial jobs. The configuration was already frozen and committed, and nothing was changed.
+
+**Criteria.**
+
+| | Measure | v2.1 | 06 | Bar | |
+|---|---|---|---|---|---|
+| C1 | depth ratio, cadence 20 s (n 30) | 1.007 | — | ≥ 0.95 | ok |
+| | cadence 2 min (n 489) | 0.992 | — | ≥ 0.95 | ok |
+| | cadence other (n 10) | 1.009 | — | ≥ 0.95 | ok |
+| | duration < 1.5 h (n 82) | 0.997 | — | ≥ 0.95 | ok |
+| | duration 1.5–3 h (n 261) | 0.996 | — | ≥ 0.95 | ok |
+| | duration 3–5 h (n 156) | 0.980 | — | ≥ 0.95 | ok |
+| | duration > 5 h (n 30) | 0.994 | — | ≥ 0.95 | ok |
+| **C1** | | | | | **PASS** |
+| C2 (a) | POP hosts (593), paired: v2.1 − 06 = +2.9 [+0.8, +4.9] | 28.3% | 25.5% | CI lower bound ≥ −2 pts | ok |
+| C2 (b) | injections, SNR 10+20 (360), paired: +3.1 [−1.1, +7.2] | 71.9% | 68.9% | CI lower bound ≥ −2 pts | ok |
+| C2 (c) | DET (597) | **550 = 92.1%** | 100% (selection) | ≥ 98% | **miss** |
+| **C2** | | | | | **FAIL** |
+| C3 | SNR 10 (180) | 115 = 63.9% | 55.0% | ≥ 54% | ok |
+| | SNR 20 (180) | **144 = 80.0%** | 82.8% | ≥ 90% | **miss** |
+| **C3** | | | | | **FAIL** |
+| C4 | median ΔSDE (175 of 180) | +0.00 | — | ≤ +0.5 | ok |
+| | median Δp(v2) | +0.0000 | — | ≤ +0.02 | ok |
+| **C4** | | | | | **PASS** |
+| C5 | secondary flags ≥ 5.0σ (100 FPs) | 8 | 7 | v2.1 ≥ 06 | ok |
+| | odd/even flags ≥ 5.24σ | 12 | 3 | v2.1 ≥ 06 | ok |
+| **C5** | | | | | **PASS** |
+
+Notes on the table:
+- **C1:** overall median 0.994. The search step masked 88% of the 529 (P.2: 54%).
+  - Every duration bin is ≥ 0.98; v2 had 0.853 and 0.546 in the 3–5 h and > 5 h bins.
+- **C2 (a):** gained 27, lost 10.
+  - 06's 151 recoveries are exactly the 151 POP hosts also in DET, so all 10 losses are DET hosts.
+  - The gains are among the 442 hosts 06 did not detect.
+- **C2 (c) by cadence:** 2 min 92.3% (549), 20 s 94.1% (34), other 78.6% (14).
+- **C2 (c) by duration:** < 1.5 h 87.1%, 1.5–3 h 94.0%, 3–5 h 93.7%, > 5 h 87.1%.
+- **C2 (c) misses:**
+  - 47 in all. 49% were masked, against 84% of all DET hosts.
+  - Median search SDE 5.0, against 7.4 for all DET hosts.
+  - The track that supplied the window: short 25, long 22.
+  - 92.1% would also miss P.1's 94% bar.
+- **C3 by duration, v2.1 (06):**
+  - SNR 10: < 1.5 h 68% (79%), 1.5–3 h 76% (77%), 3–5 h 46% (17%), > 5 h 30% (0%).
+  - SNR 20: < 1.5 h 84% (89%), 1.5–3 h 86% (90%), 3–5 h 69% (78%), > 5 h 80% (30%).
+- **C3 at SNR 20:** v2.1 is 2.8 points below 06. The bar sits 7.2 points above 06's HOLDOUT rate.
+  - 89% of the stars were masked; recovery was 86% when masked and 35% when not (n 20).
+- **C3 at SNR 10:** 61% masked; recovery 77% when masked, 44% when not.
+- **C4 extras:**
+  - 5 stars were unscoreable; they are reported and excluded.
+  - Masked 10%.
+  - Means: ΔSDE +0.15, Δp(v2) +0.023.
+  - Share above τ 0.489: 4.0% → 5.1%.
+  - Reported only: median Δp(fe3fa82f) +0.0000.
+- **C5 extras:**
+  - Secondary flags: 3 gained, 2 lost. Odd/even flags: 12 gained, 3 lost.
+  - Primary depth v2.1/06: median 1.35. The search step masked 80 of the 100.
+
+**Against the P.3b expectations** (recorded before the run):
+- C2 (c) and C3 SNR 20 were predicted as likely fails, and failed.
+- C2 (a), predicted uncertain, passed.
+- C2 (b), predicted borderline, passed: lower bound −1.1 (DEV +0.0).
+- C1 and C4 passed, as predicted. C5 passed.
+
+**Reported, not a criterion (Y).** On the 212 HOLDOUT undetected hosts with a TOI ephemeris, v2.1
+recovers the known period for **63 = 29.7%**. All are undetected on 06 by definition. P.2's 33.4% was
+on all 353, so the two numbers do not share a sample.
+
+**Outputs** (gitignored), in `data/cleaning_v2_validation/`:
+- `results/validation_v21.{txt,json}` and `results/c5_v21.{txt,csv}`;
+- `state21/` (1,728 job states);
+- `logs/validate_v21.log`.
+
+**Verdict: FAIL.** C2 (secondary) and C3 (SNR 20) missed their bars. Per P.3b, **no reprocess**,
+and no reprocess plan is given.
+- 06 stays the cleaning of record, and fe3fa82f stays in production.
+- `code/cleaning_v21.py` stays in the repo, unused by the pipeline.
+- What v2.1 achieved:
+  - depth is kept (C1);
+  - recovery on hosts not selected by 06 is not worse, and is in fact higher (C2 a);
+  - injections are not worse (C2 b), with SNR 10 up;
+  - no-transit safety (C4) and binary flags (C5) pass.
+- What it missed: the two bars that compare against 06's own detections. It does not keep 98% of
+  06's detected planets, and at SNR 20 it does not beat 06 by the 7.2 points that the 90% bar
+  needs; it falls 2.8 points below.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
