@@ -2802,6 +2802,54 @@ measure).**
 **FAIL.** Any of C1–C5 missed → report; do not reprocess. 06 stays the cleaning of record, and
 fe3fa82f stays in production. **PASS** → write a full reprocess plan; do not start it.
 
+#### P.5 AMENDMENT (2026-11-28; committed before any validation run): unit test (ii) used the wrong reference
+
+**What happened.** The first unit-test run failed test (ii) on every star.
+- Its output is kept in `results/test_v22_first.txt`.
+- P.5 had named `training.csv`'s detected-planet rows as the reference for the 06 track's features.
+  Those rows were not computed by 06's `compute_all_features`.
+  - The TLS period agrees exactly. SDE, SDE_raw, snr, period_uncertainty and the odd/even
+    mismatch do not. For 55 Cnc: SDE_raw 14%, snr 8%, period_uncertainty 46%.
+  - They come from the stage-3 scripts (`03_transit_search.py`, then `05c`/`05d`).
+    `03_transit_search.py` calls TLS with solar R_star/M_star defaults; 06 passes per-star values
+    and ranges, which changes the period and duration grid. That is one plausible source of the
+    difference; it was not investigated further.
+- Against outputs that 06 itself produced, the 06 track matches.
+
+**What changed** (the tests only):
+- **(ii)** now compares the 06 track against two 06-produced references:
+  - the `training_v2.csv` rows of 8 DEV T2 stars, to the CSV's stored precision (relative 1e-9;
+    the largest difference seen was 6×10⁻¹³);
+  - the stored T2 injection states of the same 8 stars at SNR 10, at full precision. These matched
+    exactly, by P.2's harness-check method.
+  - The `training.csv` differences are reported in `results/test_v22.txt`, not judged.
+- **(iii)** now excludes the `elapsed_s` timing field, which P.2's harness check also excluded. Its
+  only "differences" had been that field.
+- A comparison bug in the test code itself (a DataFrame compared with a path) was fixed. It had
+  made the injected-state cases error on the second run (`results/test_v22_second.txt`).
+
+**What did not change:** the design, m, the samples, the criteria and the bars, all as registered
+above.
+
+**Final unit tests: all pass** (`results/test_v22.txt`; `test_v22.py` md5 4e6959a0):
+- (i) cache reader: 12/12 identical;
+- (ii) 06 track: 16/16;
+- (iii) v2.1 track: 16/16 exact;
+- (iv) choice rule: pass.
+
+**Harness smoke test: pass** (`results/smoke_v22.txt`). One job of every kind ran on stars already
+used (a DEV planet, a DEV T2 star, one of P.1's FPs), not on fresh P.5 stars.
+
+**Frozen for the run:**
+- `code/cleaning_v22.py`, md5 **33fd929a53f8ee33a452c389c5012693**, committed with this amendment.
+- The harness `validate_v22.py` (md5 12518c1d) refuses any other module md5, any M_SDE other than
+  1.75, and any sample file whose md5 differs from P.5's.
+- The analysis is `analyse_v22.py` (md5 bd52b6bf).
+
+**Side observation, outside P.5.** The training rows of detected planets carry TLS features
+computed with different stellar-parameter settings from the ones 06 uses when it scores new
+candidates. This was not investigated here.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
