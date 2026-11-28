@@ -1748,6 +1748,176 @@ The undetected planets' light curves are much noisier. Diagnostic (`diag_t5.txt`
   purely "transit present".
 - Nothing promoted, the pool not rescored, the live app untouched. Production stays fe3fa82f.
 
+### O.3 POST-HOC DIAGNOSIS OF T5 (2026-11-27) -- analysis only, NOT a change to any target
+
+T5 stays FAILED as pre-registered in O.1; nothing here re-scores it. This is a read-only
+diagnosis: no retraining, no downloads, no writes to `training.csv`, `best_model.joblib`, the
+live DB, the live app or `06`.
+
+**Question.** Why does v2 separate the 551 eligible undetected test planets from the 497 test
+no-transit stars (AUC 0.748)?
+- **H1 (real weak transits):** some undetected planets have transits too weak for TLS, and v2
+  responds to them.
+- **H2 (noise shortcut):** v2 scores light curves by their noise, regardless of transits.
+
+**Inputs.**
+- Noise, per star, from the star's own 06 processed (cleaned, flattened) curve:
+  - `rms_flat`: 1.4826 × MAD at 2-min scale;
+  - `cdpp1h`: 1.4826 × MAD of 1-h bin means, a CDPP proxy. SPOC's header CDPP is not available
+    for the no-transit stars, whose FITS were deleted;
+  - `var_oot_rms`: the model's own raw-flux feature, for comparison.
+- Tmag: from composition7 for the no-transit stars; for planets, from a cached SPOC FITS header
+  or the TOI export. 508 of 551 have it.
+- Transiting vs non-transiting: the local archive cache's `tran_flag` (any planet transiting
+  means transiting).
+  - Eligible set: 405 transiting, 146 non-transiting.
+  - Non-transiting by method: 135 RV, 9 imaging, 2 other.
+- Ephemerides: the local TOI export, which has catalogue T0 for 92 planets. The archive cache
+  carries no T0.
+- Analysis scripts were held outside the repo (read-only task) and are not committed.
+
+**Test 1: noise vs score among no-transit stars only.** Spearman ρ with a 95% bootstrap CI:
+
+| stars | noise | v2 | fe3fa82f |
+|---|---|---|---|
+| test (497) | rms_flat | +0.097 [+0.011, +0.181] | +0.226 [+0.130, +0.315] |
+| test (497) | cdpp1h | +0.141 [+0.060, +0.227] | +0.203 [+0.106, +0.294] |
+| test (497) | var_oot_rms | +0.189 [+0.106, +0.272] | +0.217 [+0.121, +0.307] |
+| train (506, v2 in-sample) | rms_flat / cdpp1h / var_oot_rms | +0.099 / +0.141 / +0.174 | +0.155 / +0.125 / +0.152 |
+
+- The correlation is weak and not monotonic. By test CDPP quintile, v2's median score is
+  0.086, 0.071, 0.055, 0.066 and 0.163. The share above τ (0.489) is 2%, 4%, 4%, 3% and 11%.
+- So the noisiest fifth score higher and the quietest a little higher than the middle.
+  fe3fa82f's correlation is as strong or stronger.
+
+**Test 2: T2's 300 stars before injection**, by noise quintile (σ = 1.4826 × MAD):
+- Median v2 score: 0.089, 0.090, 0.053, 0.063, 0.152.
+- ρ +0.057 [−0.054, +0.164], not significant; fe3fa82f +0.219.
+- These stars are a subset of test 1's, so this is not independent evidence; same U shape.
+- At fixed injected SNR, v2's response does not fall with noise. At SNR 20 the AUC is
+  0.90–0.98 in every quintile.
+
+**Test 3b: hosts that cannot transit.** Eligible undetected hosts vs the 497 test no-transit
+stars, AUC [95% CI]:
+
+| hosts | n | v2 | fe3fa82f | median cdpp1h | median Tmag |
+|---|---|---|---|---|---|
+| transiting | 405 | 0.758 [0.726, 0.790] | 0.745 | 2,329 ppm | 13.69 |
+| **non-transiting** (RV, imaging) | 146 | **0.721 [0.681, 0.761]** | 0.734 | 84 ppm | 7.09 |
+| test no-transit stars | 497 | -- | -- | 315 ppm | 10.94 |
+
+- Hosts with no transit at all separate almost as well as transiting ones (RV alone: 0.717
+  [0.674, 0.758]).
+- They are much *quieter and brighter* than the no-transit stars, while the transiting
+  undetected hosts are much *noisier and fainter*.
+- v2 scores both tails above the middle. That is neither transits (H1) nor simply "noisier
+  scores higher".
+
+**Test 3: dips at the known ephemeris.** The dip statistic is `vetting_gates.dip`: binned depth
+over the baseline bins' scatter, at duration/5 bins, so correlated noise enters the error.
+
+- **(A) Catalogue T0 (TOI export):**
+  - 78 usable planets (drift < 0.5 duration, at least 1 transit covered), on 65 hosts (44
+    eligible).
+  - On the model's processed curve, 10 of 78 are visible by the vetting rule. Median sig 2.43,
+    against 6.66 on the raw PDCSAP flux.
+  - High-v2 vs low-v2 eligible hosts: visible 2/4 vs 7/40, Mann–Whitney p 0.20; ρ(v2, sig) +0.08
+    [−0.22, +0.35].
+  - On raw flux: ρ +0.05 [−0.28, +0.38].
+  - Not significant, though the sample is small.
+- **(B) Known period, free phase:**
+  - Planets with at least 2 transits possible: 370 planets on 298 hosts (250 eligible).
+  - Null: the same strongest-dip statistic at 100 off-periods per planet; host p is
+    Bonferroni-corrected over its planets.
+  - A dip is present (p < 0.05) on only 7% of hosts, roughly chance level.
+  - By v2 quartile: 5%, 6%, 8%, 10%. Above τ 13% vs 6% below; ρ(v2, −log p) −0.04
+    [−0.16, +0.09].
+- **T5 decomposed** (eligible transiting hosts vs test no-transit stars):
+
+  | group | n | v2 | noise + Tmag matched |
+  |---|---|---|---|
+  | dip present at known period | 18 | 0.815 [0.696, 0.905] | 0.728 [0.565, 0.873] |
+  | no dip at known period | 232 | **0.755 [0.718, 0.792]** | 0.651 [0.607, 0.695] |
+  | not testable (< 2 transits) | 155 | 0.755 [0.710, 0.795] | 0.607 [0.548, 0.663] |
+
+  Hosts with no dip at their known period separate exactly as much as T5 overall.
+
+**Test 4: noise-matched T5.**
+- Method: nearest test no-transit star, with replacement, on standardised (log noise, Tmag);
+  caliper 0.25 SD per dimension. Balance after matching: |SMD| ≤ 0.06.
+
+| matched on | all eligible | transiting | non-transiting |
+|---|---|---|---|
+| log rms_flat + Tmag | 0.638 [0.606, 0.670] (465) | 0.639 [0.605, 0.670] (391) | 0.622 [0.532, 0.707] (74) |
+| log cdpp1h + Tmag | 0.639 [0.607, 0.669] (457) | 0.650 [0.617, 0.683] (390) | 0.581 [0.483, 0.677] (66) |
+| log var_oot_rms + Tmag | 0.669 [0.640, 0.700] (460) | 0.655 [0.624, 0.686] (388) | 0.725 [0.639, 0.799] (69) |
+
+- fe3fa82f on the rms match: 0.614, 0.632, 0.563.
+- Matching removes about half of the excess over 0.5, but none of the matched AUCs falls
+  inside 0.43–0.57.
+- The non-transiting matches use few distinct stars (26–31), so they are uncertain.
+
+**Which features carry it.** v2 permutation drop in T5 AUC, with each group's columns permuted
+together:
+- **Unmatched:**
+  - depth-like amplitude features (depth, depth_mean*, depth_mean_std, rp_rs,
+    depth_consistency_std, secondary_eclipse_depth, chi2red_min, depth_duration_ratio): +0.095;
+  - TLS period and counts: +0.086;
+  - noise-normalised detection statistics: +0.052;
+  - var_oot_rms and var_ls_amp: +0.027;
+  - star and catalogue: +0.022.
+- The depth-like features are noise in disguise. TLS's best dip scales with the noise, and among
+  no-transit stars their |ρ| with CDPP is 0.82–0.88 (`depth_mean_even` −0.84,
+  `depth_mean_std` +0.86, `rp_rs` +0.88). They shift in opposite directions for the noisy
+  transiting hosts and the quiet RV hosts.
+- **After noise + Tmag matching** the amplitude group's drop is about 0. The residual, about 0.64
+  for transiting hosts, sits in TLS period and counts (+0.137: TLS's best period longer, fewer
+  transits) and `st_teff` (univariate 0.75).
+- That residual is not explained by dips at the known period (the no-dip group, matched, is still
+  0.651). Sector and spectral type were not controlled.
+
+**Verdict: mainly H2, in a broader form; H1 real but minor.**
+- **H2.** T5's separation comes mostly from the undetected hosts lying outside the noise and
+  brightness range of the no-transit stars, at both ends.
+  - The negatives were matched to *detected* planets, so they sit in the detectable regime.
+  - Undetected transiting hosts are faint and noisy. Undetected RV hosts are bright and quiet.
+  - v2 reads the noise level through the depth-like TLS features and scores stars outside the
+    range it was trained on higher.
+  - The plain within-range "noisier scores higher" shortcut is weak (ρ +0.10 to +0.19) and no
+    stronger than fe3fa82f's.
+- **H1.** About 7% of testable transiting hosts (18 eligible) show a dip at the known period.
+  v2 scores them somewhat higher (13% vs 6% above τ), but removing them leaves T5 at 0.755.
+- **Residual.** About 0.64 remains after noise + Tmag matching. It is carried by TLS period and
+  counts, plus Teff, and is still unexplained.
+
+**What would fix it** (for a future, separately pre-registered build; not done here):
+1. **Noise-normalised features.** Express the depth-like features in units of the star's own
+   noise, e.g. depth / σ_1h at the transit duration, and drop or normalise var_oot_rms and
+   var_ls_amp, so the absolute noise level is not a model input.
+2. **Noise calipers in the negative draw.** Add a CDPP caliper next to the Tmag caliper, and draw
+   negatives that cover the faint/noisy and bright/quiet ranges, not only the detected planets'
+   regime.
+3. **A noise- and Tmag-matched T5 as a reported diagnostic** alongside the unchanged T5. It would
+   be a new pre-registered quantity, never a replacement.
+
+**Side finding: 06 processing attenuates real transits.** This is not a T5 cause, and 06 was not
+modified.
+- On the 78 catalogue-ephemeris folds, the processed transit is shallower than the raw one:
+  - median processed/raw depth ratio 0.59 at 2-min cadence;
+  - 0.00 at 20-s cadence (22 planets), where the fixed 401-point Savitzky–Golay window is 2.2 h,
+    shorter than most transits;
+  - example: HATS-70 b is 4,981 ppm raw, 229 ppm processed.
+- 271 of 329 20-s planet hosts are undetected (82%, vs 77% at 2 min).
+- The sample is undetected planets only, so it is selection-biased. The pipeline-wide size is
+  unmeasured.
+
+**Recommended next step.**
+1. First, a read-only check of the 06 attenuation on *detected* planets with catalogue
+   ephemerides (raw vs processed depth, by cadence). It decides whether part of "undetected" is
+   made by the pipeline.
+2. Then pre-register a v3 with noise-normalised amplitude features and a CDPP caliper on the
+   negatives, with T1–T6 unchanged.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
