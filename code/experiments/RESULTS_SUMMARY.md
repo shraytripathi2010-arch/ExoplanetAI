@@ -1918,6 +1918,148 @@ modified.
 2. Then pre-register a v3 with noise-normalised amplitude features and a CDPP caliper on the
    negatives, with T1–T6 unchanged.
 
+### O.4 POST-HOC: HOW MUCH 06 CLEANING ATTENUATES REAL TRANSITS (2026-11-27) -- analysis only
+
+A read-only, in-memory measurement:
+- Nothing reprocessed, nothing downloaded, nothing written outside `data/negbuild/code/t5/`
+  (gitignored).
+- No change to 06, `training.csv`, `models/`, the live DB or the app.
+- Code: `data/negbuild/code/t5/{clean_attn,bls_yield,attn_analyse,yield_summary}.py`.
+- Outputs: `clean_attn_*.csv`, `bls_v0_*.csv`, `attn_analyse.txt`, `yield_summary.txt`.
+- The O.3 scratch analysis was copied there too (18 files, md5-verified).
+
+**How 06 (and 02, the same code) cleans.** Starting from the raw PDCSAP flux:
+1. Quality-0 points only.
+2. A **two-sided** 5-MAD sigma clip on the *unflattened* flux.
+3. A Savitzky–Golay flatten over a fixed **401 points**, polyorder 2.
+
+The 401-point window is 2.2 h at 20 s, 13.4 h at 2 min and 67–200 h at 10/30 min. My in-memory
+replica reproduces every stored processed file: 995/995 with the same points, max |difference|
+4.5e-12.
+
+**Stars and ephemerides.**
+- The 995 detected planets (`planets.csv`), which include all 99 test planets of
+  `training_v2`.
+- Ephemeris source:
+  - TOI catalogue Epoch/Period/Duration for 923: a non-FP/FA TOI on the same TIC within 1% of the
+    TLS period × {1, 2, ½, 3, ⅓};
+  - TLS's own P, T0 and duration for 72.
+- Depth: `vetting_gates.dip` at the known ephemeris.
+- Reference depth: the raw flux with a straight-line baseline fitted per transit (0.75–3
+  durations either side), no clip, no flatten. Sanity: raw/median ÷ reference = 1.00
+  [0.98, 1.01].
+- Ratios are reported for the 885 planets whose reference dip has sig ≥ 5.
+
+**Step 2: processed ÷ true depth.** Median [Q1, Q3]:
+
+| | ratio |
+|---|---|
+| **all** | **0.64 [0.43, 0.84]**; 70% of planets lose > 20% of their depth, 31% lose > 50% |
+| 2 min (813) | 0.66 [0.48, 0.84] |
+| **20 s (52)** | **0.00 [−0.01, 0.06]**: the transit is removed |
+| 10/30 min (17) | 1.01 [0.86, 1.02] |
+| duration < 1.5 h / 1.5–3 / 3–5 / > 5 h | 0.96 / 0.72 / 0.45 / 0.27 |
+| 401-point window < 3× / 3–6× / 6–10× / > 10× the duration | 0.21 / 0.57 / 0.84 / 0.97 |
+
+- A typical 2-min transit of 2–3 h keeps about 70% of its depth. The detected planets' median
+  duration is 2.4 h (95th percentile 5.1 h).
+- At 20 s almost nothing survives: 0.16 below 1.5 h, about 0 above.
+
+**Step 3: the two causes, each switched off in turn.**
+- **Flatten window: the main cause.**
+  - Clip off, flatten on: 0.63 [0.46, 0.86].
+  - Flatten off, clip on: 0.98 [0.89, 1.01].
+  - The flatten alone costs > 10% of the depth for 730 of 885 planets.
+- **Clip: matters for deep transits.**
+  - It removed in-transit points for 466/995 planets: > 10% of the in-transit points for 257,
+    and > 50% for 157.
+  - Those 256 have a median depth of 10,620 ppm. For them the clip alone keeps 0.74 [0.27, 0.90]
+    of the depth, and 06 keeps 0.58 [0.18, 0.69].
+  - The clip alone costs > 10% for 234 of 885.
+
+**Step 4: prototype cleaning, in memory, same planets** (ratio to true depth):
+
+| prototype | all | 2 min | 20 s | > 5 h |
+|---|---|---|---|---|
+| P0: two-sided clip + 1.0 d window (window fix only) | 0.88 [0.73, 0.96] | 0.88 | 0.89 | 0.56 |
+| P1: upward-only clip + 1.0 d window | 0.92 [0.82, 0.97] | 0.92 | 0.91 | 0.54 |
+| **P2: P1 + BLS detect, mask ±1 duration, re-flatten** (realistic) | **1.00 [0.97, 1.03]** | 1.00 | 1.00 | 0.99 |
+| P3: P1 + *known*-ephemeris mask (upper bound) | 1.00 [0.97, 1.03] | 1.00 | 1.00 | 0.99 |
+
+- SNR (depth/MAD × √N_in) relative to 06: P1 ×1.47, P2 ×1.66, P3 ×1.65.
+- BLS on the P1 curve finds the known period for 913/995.
+- **Caveat for the detection pass.** Without masking, the 1-d window leaves more stellar
+  variability in. The same BLS search finds the known period on 94% of the stored 06 curves of
+  detected planets but on 92% of P1 curves: 32 two-minute planets were found on 06 only, 11 on
+  P1 only. The detection pass of a cleaning v2 therefore needs its own validation (window length
+  or a robust filter).
+
+**Step 5: yield, planets the pipeline turned into non-detections.**
+- Of the 3,429 undetected hosts, 2,441 are transiting. Only 388 of those have a local
+  catalogue ephemeris (TOI), and 353 have the transit covered by their curve.
+- The same BLS search finds the known period on:
+  - **17% of their stored 06 curves vs 41% of their P1 curves**;
+  - **93 hosts on P1 only** vs 9 on 06 only, **net +84 (24%)**;
+  - at 20 s: 25% → 70% (+46 of 97);
+  - at 2 min: 14% → 29% (+44 of 252).
+- With the reference (raw-flux) SNR ≥ 10: 175 hosts. 140 of them fall below 10 after 06 (79 at
+  20 s), and BLS finds 62 on P1 but not on 06 (43 at 20 s, 16 at 2 min).
+- Calibration: on the detected planets the same BLS search finds 94% on 06. Dip SNR misjudges
+  20-s curves (TLS still found 58 detected 20-s planets whose processed dip is about 0), so the
+  BLS comparison is the estimate of record.
+- **Lower bound.** This covers only the 353 hosts with a local ephemeris, which are TOIs and so
+  biased towards TESS-visible signals. The other 2,088 undetected transiting hosts are
+  unmeasured.
+
+**Step 6: the pool.**
+- Pool curves:
+  - `processed_unknown`: 2,555 (2 min 2,167; **20 s 298**; 10/30 min 90);
+  - widesector: 271 (2 min 185; **20 s 86**);
+  - so **384 of 2,826 (13.6%) are 20-s**, which is nearly blind to transits longer than
+    about 1 h.
+- Scored candidates' TLS durations: median 1.0 h, 95th percentile 2.9 h, max 5.2 h. That is
+  shorter than the detected planets' 2.4 h median, consistent with the pipeline suppressing
+  longer transits.
+- The vetted 296:
+  - 259 at 2 min: median duration 1.55 h; 65 have the 401-point window < 6× the duration, so they
+    keep ≤ ~0.6 of their depth;
+  - 37 at 20 s: durations 0.30–1.27 h; 35 have the window < 6× the duration.
+
+**Step 7: cost of a cleaning v2.**
+- **Stars:** every processed curve, 10,905 of them. This covers training planets (4,600),
+  training negatives (1,253), the unknown pool (2,555 + 271), retrain (98) and negbuild (2,128).
+  - The window problem touches every 2-min and 20-s curve (10,563).
+  - The two-sided clip touches deep transits at every cadence.
+  - Features must come from one cleaning for training and scoring.
+  - Raw files are local for all but 1, so **no downloads**.
+- **TLS:** measured medians are about 32 s per 2-min curve, about 108 s per 20-s planet curve
+  (27 s for the 20-s negatives) and 2–20 s at 10/30 min.
+  - That is about 87 + 23 + 1 ≈ **110 CPU-h, about 19–20 h wall on 6 workers**.
+  - Cleaning plus one BLS masking pass adds about 1–2 s per star.
+- **Disk:** the processed curves are about 14.2 GiB as CSV, about 5.7 GiB gzipped (in-memory
+  estimate). 38 GiB is free against the 30 GiB guard, so a side-by-side v2 set fits **only
+  gzipped**.
+- **Downstream:** every TLS feature changes. Before any model comparison:
+  - `training.csv` features, the negatives, `training_v2` and the gates must be rebuilt;
+  - the pool must be rescored;
+  - fe3fa82f must be re-validated, since it was trained on attenuated features.
+
+**Recommendation: rebuild cleaning (cleaning v2) before v3.**
+- 06 removes a median 36% of a 2-min transit's depth and essentially all of a 20-s one. The loss
+  is duration-dependent, so it would also distort v3's noise-normalised depth features.
+- It also makes non-detections: at least +84 of the 353 testable undetected hosts.
+- **Proposed spec:**
+  - Savitzky–Golay window in time (about 1 d) instead of points;
+  - an upward-only clip;
+  - one detect–mask–re-flatten pass (P2);
+  - the 06 replica kept as v1 for comparison.
+- **Pre-register its acceptance before building:**
+  - depth ratio on the 885 ≥ 0.95 median at every cadence and duration bin;
+  - known-period recovery on the 995 not below 06's 94%;
+  - T2-style injection recovery at SNR 10 not below the current 54%.
+- **Order:** cleaning v2 → rebuild features (new versioned folders) → gates → v3 (noise-normalised
+  features + CDPP caliper).
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
