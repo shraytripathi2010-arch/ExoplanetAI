@@ -2062,6 +2062,123 @@ replica reproduces every stored processed file: 995/995 with the same points, ma
 
 ---
 
+## P. CLEANING V2 -- added 2026-11-27
+
+### P.1 PRE-REGISTRATION (committed before the module is built or run)
+
+**Scope.**
+- A new cleaning module, `code/cleaning_v2.py`. 06 is not modified.
+- Validated on samples, in memory or in `data/cleaning_v2_validation/` (gitignored) only.
+- No writes to `training.csv`, `models/`, the live DB, the live app or 06's current outputs.
+- No downloads; no reprocessing in this task.
+
+**Module, fixed now.** Any change after the results are seen needs a new pre-registration.
+- **Input:** identical to 06/02 up to the clip:
+  - schema check;
+  - PDCSAP preferred (else `flux`);
+  - drop NaN time, flux or flux_err;
+  - quality 0 only;
+  - stable time sort.
+- **Clip:** *upward only*. astropy `sigma_clip`, `sigma_upper=5`, `stdfunc="mad_std"`, 5
+  iterations, no lower bound. Dips are never clipped.
+- **Flatten:** Savitzky–Golay, polyorder 2, with a window of **1.0 d expressed in points**:
+  - the odd number nearest below round(1.0 d / median cadence), capped at n − 1: 719 points at
+    2 min, 4,319 at 20 s, 143 at 10 min, 47 at 30 min;
+  - the median cadence is taken before clipping;
+  - why 1.0 d: about 3× an 8-h transit and 4.7× the 95th-percentile detected duration (5.1 h),
+    and it is the window O.4's prototype measured. Curves are not split at gaps; same as O.4.
+- **Search-mask-reflatten (one pass):**
+  - BLS (astropy, objective "snr") on the first-pass flattened curve, binned to 10 min (no
+    binning at coarser cadence);
+  - 6,000 log-spaced periods from 0.5 d to min(baseline/2, 30 d), where the baseline is the
+    post-quality, pre-clip time span;
+  - durations 1, 1.5, 2, 3, 4.5, 6 and 8 h;
+  - no search if baseline/2 ≤ 0.6 d.
+  - **Threshold:** mask only if the BLS SDE = (max − mean)/std of the power over the period grid
+    is ≥ 7. That is TLS's conventional detection threshold (about 1% FAP), fixed a priori, not
+    tuned.
+  - **Mask width:** ±1.0 × the BLS duration around every predicted transit centre (2 durations
+    in all).
+  - Masked points stay in the curve. They are only excluded from the trend, which is
+    interpolated linearly across them before the Savitzky–Golay pass, and the whole curve is
+    divided by that trend.
+- **Output:** time, flux (normalised by its median), flux_err (divided by the same trend and
+  median) and flux_source, as 06.
+- **Unit test:**
+  - with the mask forced on (threshold −∞) the module must reproduce O.4's prototype P2 exactly;
+  - with the mask off (threshold +∞) it must reproduce P1 exactly;
+  - both to max |difference| < 1e-12 on a sample of stars.
+
+**Validation harness.** Raw → cleaning v2 → 06's own `compute_all_features` (TLS) → 06's
+`variability_for_raw` on the raw curve.
+- This is identical to `inject_build.run_pipeline` with only the cleaning step swapped.
+- Harness check before any criterion: the same harness with 06's cleaning must reproduce stored
+  T2 features exactly on a few jobs.
+- TLS runs on 6 workers; resumable per-job JSON state.
+
+**Criteria** (all must pass):
+
+- **C1, depth kept.**
+  - Stars: the 885 detected planets with a well-measured reference depth (O.4: reference sig ≥ 5,
+    depth > 0, from `clean_attn_detected.csv`).
+  - Ephemerides, reference depth and depth measure exactly as O.4.
+  - Ratio = depth on the cleaning-v2 curve ÷ reference depth.
+  - **Pass:** median ≥ 0.95 in every cadence bin (20 s, 2 min, other) and every duration bin
+    (< 1.5, 1.5–3, 3–5, > 5 h). Marginal bins only.
+
+- **C2, recovery.**
+  - Stars: the 995 detected planets.
+  - Recovered: TLS's best period on the cleaning-v2 curve within 1% of a known period × {1, 2, ½,
+    3, ⅓}.
+  - Known periods: every archive `pl_orbper` of the host (by name or TIC) plus every non-FP/FA TOI
+    period on its TIC. This is the T3 rule.
+  - Pipeline failures count as not recovered.
+  - **Pass:** ≥ 94%.
+  - Caveat: these 995 were *selected* as TLS-detected on 06 curves, so 06's own TLS rate on them
+    is 100% by construction. It is reported by the same rule from the stored rows. The 94% bar
+    is O.4's BLS-on-06 figure, as set in the task, i.e. a non-inferiority allowance.
+
+- **C3, injection.**
+  - Exactly T2's 300 test no-transit stars and injected models at SNR 10 and SNR 20, read from
+    `data/negbuild/inject/T2_*_snr{10,20}.json`: P, T0, b, a/R★, inclination, Rp/R★. The same
+    batman model multiplies the raw flux.
+  - SNR stays on T2's scale (σ of the 06-cleaned curve).
+  - Recovered: TLS period within 1% of P_inj × {1, 2, ½, 3, ⅓}. Denominator 300; failures count
+    as not recovered.
+  - **Pass:** SNR 10 ≥ 54% (06: 161/300) **and** SNR 20 ≥ 90% (06: 252/300 = 84%).
+
+- **C4, no-transit safety.**
+  - Stars: the same 300 T2 stars, uninjected.
+  - Per-star change = cleaning v2 minus the star's stored `training_v2.csv` row (06).
+  - Scoring: `models/v2_candidate/model.joblib`, read only. Star, crowding and Gaia columns come
+    from the row, as `evaluate_v2.py`.
+  - **Pass:** median ΔSDE ≤ +0.5 **and** median Δp(v2) ≤ +0.02. Failures are reported and
+    excluded from the medians.
+  - Reported, not judged: Δsnr, ΔSDE_raw, the depth-like features (depth, depth_mean_even,
+    rp_rs, depth_mean_std), Δp(fe3fa82f), and the share masked by the search step.
+
+- **C5, binaries.**
+  - Eligible: FP rows of `eval_v2.csv` with a local raw curve and a TOI FP row on their TIC with
+    an epoch, period > 0 and duration > 0, whose TOI comment mentions "secondary" **or** whose TOI
+    depth is ≥ 10,000 ppm. The first such TOI row in file order is used.
+  - Draw: 100 by `RandomState(2026).choice(sorted hosts, 100, replace=False)`.
+  - At the TOI ephemeris, on 06 (in-memory replica) and cleaning-v2 curves, compute
+    `vetting_gates`' secondary dip significance (phase 0.5) and odd/even significance.
+  - Flags: secondary ≥ 5.0, odd/even ≥ 5.2388 (the vetting constants).
+  - **Pass:** for each gate, the number flagged under v2 ≥ the number flagged under 06. Flips
+    are reported both ways.
+
+**Reported, not a criterion.** TLS recovery of the known period on cleaning-v2 curves of the 353
+undetected transiting hosts with a TOI ephemeris (O.4 step 5): the direct TLS version of O.4's
+BLS yield.
+
+**FAIL.** Any criterion missed → report; do not reprocess.
+
+**Budget.** About 2,250 TLS runs (995 + 600 + 300 + 353), on the order of 4–5 h wall on 6
+workers.
+
+---
+
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
 `models/best_model.joblib` (HistGradientBoosting + sigmoid calibration, **26
 features**, md5 `0c996a41a76cc765895d3013830a536b`) replaced the long-standing
