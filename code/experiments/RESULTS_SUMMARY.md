@@ -2346,6 +2346,164 @@ used both DEV and HOLDOUT.
 - The HOLDOUT is therefore unseen by any v2.1 configuration, but not by the design ideas.
 - C5's 100 FPs are outside the split. They are not used for tuning.
 
+#### P.3b DESIGN ON DEV AND PRE-REGISTRATION (2026-11-28; committed before any HOLDOUT run)
+
+**Sweep: DEV only.** No HOLDOUT star was cleaned or searched; `state21/` was empty when this was
+committed. The grid has 24 configurations:
+- **Masking gate:** BLS SDE ≥ 5, 6 or 7.
+- **Peaks:** mask the top peak; or the top two (the second is searched on the masked, re-flattened
+  curve).
+- **Window:**
+  - **F1d:** fixed 1.0 d, as v2.
+  - **D3x / D6x:** duration-aware, clip(3× or 6× the first-pass search's best duration, 0.5 d,
+    2.0 d).
+  - **DUAL** (the optional item): two first-pass tracks, 06's window in time
+    (401 × 2 min = 0.557 d) and 2.0 d. Each is searched, and the track with the higher SDE supplies
+    the peak and the final window.
+
+The sweep ran in two stages.
+- **Stage A:** all 24 configurations, in memory, scored with BLS proxies on 1,050 DEV items:
+  - DET 398;
+  - POP 292 not in DET;
+  - T2 120 each, uninjected and injected at SNR 10 and SNR 20.
+  - Wall time 0.22 h.
+- **Stage B:** TLS (06's `compute_all_features`) on two finalists.
+  - Items: DET 398 and T2 120 × 3.
+  - 980 TLS jobs, plus 536 reused from P.2 where a curve is identical to v2's.
+  - Wall time 1.73 h on 6 workers. 0 failures. Every rerun curve matched its Stage A curve id.
+  - The 292 POP-only DEV hosts were not run with TLS, to keep within ~2 h. Their BLS proxy is in
+    Stage A.
+- **Total sweep: 1.95 h.**
+- Code, all gitignored, in `data/cleaning_v2_validation/code/`: `sweep_a.py`, `analyse_a.py`,
+  `sweep_b.py`, `analyse_b.py`. Outputs: `sweep/stage_a.{txt,csv}`, `sweep/stage_b.txt`.
+
+**Stage A (DEV, BLS proxies; selected rows).**
+
+| Configuration | C1 min bin | DET hit | POP hit | SNR 10 hit | SNR 20 hit | no-transit masked | rms ratio |
+|---|---|---|---|---|---|---|---|
+| 06 replica | 0.01 (20 s) | 0.940 | 0.290 | 0.550 | 0.875 | — | 1 |
+| g7_p1_F1d (= v2) | 0.535 | 0.920 | 0.317 | 0.642 | 0.867 | 1.7% | 1.066 |
+| g6_p1_F1d | 0.708 | 0.917 | 0.317 | 0.600 | 0.867 | 2.5% | 1.066 |
+| g6_p1_DUAL | 0.948 | 0.917 | 0.305 | 0.642 | 0.833 | 2.5% | 1.000 |
+| g5_p1_D3x | 0.973 | 0.867 | 0.283 | 0.325 | 0.783 | 5.8% | 0.989 |
+| g5_p1_D6x | 0.981 | 0.874 | 0.302 | 0.367 | 0.792 | 5.8% | 0.993 |
+| g5_p1_F1d | 0.973 | 0.910 | 0.317 | 0.550 | 0.858 | 5.8% | 1.066 |
+| g5_p1_DUAL | 0.989 | 0.905 | 0.297 | 0.608 | 0.817 | 7.5% | 1.000 |
+
+- **C1 needs gate 5.** Only gate 5 holds every bin ≥ 0.95. Gate 6's best is DUAL at 0.948 for
+  > 5 h; gate 7's best is 0.608.
+- **Duration-aware windows are rejected.** D3x and D6x cost SNR 10 injections (0.33–0.46,
+  against 06's 0.55). Their 0.5-d floor sits close to transits the gate leaves unmasked.
+- **Top-two peaks are rejected.** They score the same as top-one, or slightly worse, at every gate
+  and window.
+- **Finalists:** g5_p1_F1d and g5_p1_DUAL.
+
+**Stage B (DEV, TLS).**
+
+| | g5_p1_F1d | **g5_p1_DUAL** | v2 (g7_p1_F1d) | 06 |
+|---|---|---|---|---|
+| C1 min bin (Stage A) | 0.973 | 0.989 | 0.535 | — |
+| DET recovery (398) | 363 = 91.2% | 368 = 92.5% | 367 = 92.2% | 100% (selection) |
+| Injections SNR 10+20 (240), paired v − 06 [95% CI] | +0.4 [−5.0, +5.4] | +4.6 [+0.0, +9.2] | +6.2 [+1.7, +10.8] | 68.8% |
+| SNR 10 (120) | 54.2% | 62.5% | 65.0% | 51.7% |
+| SNR 20 (120) | 84.2% | 84.2% | 85.0% | 85.8% |
+| C4 median ΔSDE / Δp(v2) | +0.04 / +0.0025 | +0.00 / +0.0000 | +0.07 / +0.0035 | — |
+| C4 mean Δp(v2); above τ 0.489 (06 → v) | +0.004; 6 → 4 of 116 | +0.017; 7 → 9 of 115 | +0.010; 7 → 7 of 118 | — |
+| No-transit stars masked | 6% | 8% | 2% | — |
+
+- The v2 column is P.2's stored TLS rows on the DEV stars.
+- On the 115 DEV hosts in both DET and POP, DUAL lost 10 and gained 0. 06 is at 100% there by
+  selection.
+
+**Choice: g5_p1_DUAL** (gate SDE ≥ 5, top peak only, DUAL window). Reasons:
+- **C1:** it is the only finalist ≥ 0.95 in every C1 bin with margin: minimum 0.989, against
+  F1d's 0.973 for > 5 h.
+- **TLS:** on DEV it is at least as good as F1d on every measure:
+  - DET +5 hosts;
+  - SNR 10 +10 injections, SNR 20 equal;
+  - paired injections +4.6 against +0.4 (F1d's lower bound, −5.0, would miss the C2(b) margin
+    below);
+  - C4 medians closest to zero.
+- **Mechanism:** an unmasked curve on the short track keeps 06's window in time, which addresses
+  P.2's short-transit hypothesis. Long transits get the 2-d track and are masked at the lower gate.
+- **Stage A had leaned the other way.** On BLS proxies F1d was ahead (DET 0.910 vs 0.905; SNR 20
+  0.858 vs 0.817). TLS reversed that, and the choice follows TLS because the criteria are measured
+  with TLS.
+- **Costs:**
+  - 8% of no-transit stars are masked (v2: 2%).
+  - A C4 tail: mean Δp(v2) +0.017; one star +0.845; above τ 7 → 9 of 115.
+  - C4 is a median criterion and stays unchanged.
+
+**Frozen module.** `code/cleaning_v21.py`, committed with this section.
+- Defaults: `GATE_SDE = 5.0`, `PEAKS = 1`, `WINDOW_MODE = "DUAL"`.
+- **md5 3b684d36208cc37b32196bc80de22fcc.**
+- At (7, 1, "F1d") it reproduces cleaning v2 exactly (worst |diff| 0 on 16 stars).
+- The frozen defaults reproduce Stage A's g5_p1_DUAL curve id on 6/6 DEV stars checked.
+- `validate_v21.py` and `c5_v21.py` refuse to run on any other md5.
+- No parameter changes after this commit.
+
+**Criteria for v2.1** (all must pass). Measured on HOLDOUT only.
+- **Method:** the same TLS (06's `compute_all_features`) and the same T3 rule.
+  - Recovered = TLS period within 1% of a known period × {1, 2, ½, 3, ⅓}.
+  - Known periods = archive ∪ non-FP/FA TOI.
+  - Pipeline failures count as not recovered, except in C4.
+- **C1, unchanged:** median depth ratio (v2.1 / O.4 reference) ≥ 0.95 in every cadence bin and
+  every duration bin. 529 HOLDOUT C1 planets.
+- **C2, corrected:** below.
+- **C3, unchanged:** SNR 10 ≥ 54% and SNR 20 ≥ 90%. 180 HOLDOUT T2 stars per SNR.
+- **C4, unchanged:** median ΔSDE ≤ +0.5 and median Δp(v2) ≤ +0.02, against the training_v2
+  rows. 180 HOLDOUT T2 stars, uninjected; failures reported and excluded.
+- **C5, unchanged:** the same 100 FPs and rule as P.1, outside the split.
+
+**C2 corrected. This is written before any v2.1 HOLDOUT result, and it corrects an unfair bar.**
+P.1's C2 required ≥ 94% recovery on the 995 detected planets. Those 995 were selected by 06: they
+are the planets 06 already detected, so 06 scores 100% on them by construction, and any change to
+the cleaning can only lose. P.1's C2 measured whether v2 reproduces 06's detections, not whether it
+detects as well. The corrected C2 has three parts, and all three must pass.
+- **(a) Hosts not selected by 06.** POP is the random sample of confirmed transiting hosts drawn
+  without regard to 06's outcome (P.3a).
+  - 593 HOLDOUT hosts: 151 also in DET, 442 not.
+  - Paired per host, v2.1 against 06. 06's outcome is its stored `training.csv` period under the
+    same rule.
+  - **Pass:** the lower bound of the 95% paired bootstrap CI of (v2.1 − 06) is ≥ −2 points.
+    10,000 resamples of hosts, RandomState(2027).
+- **(b) Injections.** The 360 HOLDOUT T2 injections, SNR 10 and 20 pooled, against T2's stored 06
+  result. Same test and same margin.
+- **(c) Secondary.** On HOLDOUT DET (597 of the 995), v2.1 recovery must be ≥ 06's rate on the
+  same hosts minus 2 points.
+  - 06's rate is 100% by construction, so the bar is 98%. That is stricter than P.1's 94%.
+  - It is kept as worded.
+- **Why POP and not UND.** The undetected hosts with a TOI ephemeris are also selected by 06, on
+  its failures. 06 scores 0% there, so "not worse" would pass trivially. UND recovery stays a
+  reported number (Y), not a criterion.
+- **Why a 2-point margin in (a) and (b).** "Not worse" is a non-inferiority test. A margin of 0
+  would demand a lower bound ≥ 0, which is significant superiority. The 2 points match the
+  secondary allowance.
+
+**Expected on HOLDOUT, from DEV.** These are predictions recorded before the run, not bars.
+
+| Criterion | Expected | DEV evidence |
+|---|---|---|
+| C1 | likely pass | min bin 0.989 (in-memory proxy) |
+| C2(a) | uncertain | POP-only hosts not run with TLS on DEV; 10 lost on the 115 DET∩POP hosts; BLS proxy on all 407 DEV POP hosts 0.297 vs 06 0.290 |
+| C2(b) | borderline pass | lower bound +0.0 |
+| C2(c) | **likely fail** | 92.5% against 98% |
+| C3 SNR 10 | likely pass | 62.5% |
+| C3 SNR 20 | **likely fail** | 84.2% against 90%; 06 itself 85.8% on DEV |
+| C4 | likely pass | medians at 0 |
+| C5 | not measured on DEV | — |
+
+Part 4 runs anyway, so the corrected C2 is measured on unseen hosts.
+
+**Run plan.** `validate_v21.py --md5 3b684d36208cc37b32196bc80de22fcc`:
+- 1,728 TLS jobs, all HOLDOUT: DET 597, POP 442, Y 149, C3 360, C4 180.
+- 6 workers, 30 GiB disk guard, about 3.1 h.
+- Then `c5_v21.py` (in memory) and `analyse_v21.py`, which writes `results/validation_v21.txt`.
+- Outputs are gitignored.
+
+**FAIL.** Any of C1–C5 missed → report; do not reprocess. 06 stays the cleaning of record, and
+fe3fa82f stays in production. **PASS** → write a full reprocess plan; do not start it.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
