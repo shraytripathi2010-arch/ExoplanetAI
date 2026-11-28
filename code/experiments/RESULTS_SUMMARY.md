@@ -2177,6 +2177,133 @@ BLS yield.
 **Budget.** About 2,250 TLS runs (995 + 600 + 300 + 353), on the order of 4–5 h wall on 6
 workers.
 
+### P.2 RESULT (2026-11-28): FAIL -- C1, C2 and C3 missed; C4 and C5 pass. Not reprocessed.
+
+**Module.** `code/cleaning_v2.py`, built exactly to P.1. It is not committed (untracked), so the
+evidence stays on disk.
+- Window: 1.0 d in points, giving 719 at 2 min, 4,319 at 20 s, 143 at 10 min and 47 at 30 min.
+- Upward-only 5-MAD clip.
+- BLS search ("snr" objective, 10-min bins, 6,000 periods, 1–8 h durations).
+- Mask when SDE ≥ 7, at ±1 × the BLS duration.
+- One reflatten.
+- No parameter was changed after results were seen.
+
+**Unit test: PASS.** On 24 stars (12 at 2 min, 6 at 20 s, 6 other), the module reproduces O.4's
+prototypes exactly: P2 with the mask forced on and P1 with the mask forced off. Worst max |diff|
+is 0.0.
+
+**Harness check: PASS.** With 06's own cleaning, the harness reproduced the stored T2 features
+exactly on 3/3 jobs.
+
+**Run.** 2,248 TLS jobs (C2 995, C3 600, C4 300, Y 353), 0 errors, disk guard never hit.
+- Wall time: 2026-11-27 20:59:33 → 2026-11-28 01:10:01, **3.99 h on 6 workers**.
+- Job CPU time 23.9 h (C2 10.3, C3 6.5, C4 3.7, Y 3.4).
+- C5 and the unit test ran in memory.
+- Outputs: `data/cleaning_v2_validation/results/` (`validation.txt`, `diagnose.txt`, `c5.txt`,
+  `diskplan.txt`).
+
+**Criteria.**
+
+| | Measure | Cleaning v2 | 06 | Bar | |
+|---|---|---|---|---|---|
+| C1 | depth ratio, cadence 2 min (n 816) | 0.977 [0.88, 1.01] | 0.66 | ≥ 0.95 | ok |
+| | cadence 20 s (n 52) | 0.994 [0.94, 1.01] | 0.00 | ≥ 0.95 | ok |
+| | cadence other (n 17) | 0.974 [0.85, 1.03] | 1.01 | ≥ 0.95 | ok |
+| | duration < 1.5 h (n 138) | 0.999 | 0.96 | ≥ 0.95 | ok |
+| | duration 1.5–3 h (n 437) | 0.990 | 0.72 | ≥ 0.95 | ok |
+| | duration 3–5 h (n 260) | **0.853** | 0.45 | ≥ 0.95 | **miss** |
+| | duration > 5 h (n 50) | **0.546** | 0.27 | ≥ 0.95 | **miss** |
+| **C1** | | | | | **FAIL** |
+| **C2** | TLS recovers a known period (995) | **925 = 93.0%** | 100% (by selection) | ≥ 94% | **FAIL** |
+| C3 | SNR 10 recovery (300) | 198 = 66.0% | 161 = 53.7% | ≥ 54% | ok |
+| | SNR 20 recovery (300) | **249 = 83.0%** | 252 = 84.0% | ≥ 90% | **miss** |
+| **C3** | | | | | **FAIL** |
+| C4 | median ΔSDE (291 of 300) | +0.04 | — | ≤ +0.5 | ok |
+| | median Δp(v2) | +0.0066 | — | ≤ +0.02 | ok |
+| **C4** | | | | | **PASS** |
+| C5 | secondary flags ≥ 5.0σ (100 FPs) | 15 | 7 | v2 ≥ 06 | ok |
+| | odd/even flags ≥ 5.24σ | 3 | 3 | v2 ≥ 06 | ok |
+| **C5** | | | | | **PASS** |
+
+Notes on the table:
+- **C1 overall:** median 0.978 [0.88, 1.01]; the search step masked 54% of the 885 planets.
+- **C2 by cadence:** 2 min 93.1% of 915; 20 s 94.8% of 58; other 81.8% of 22. No pipeline
+  failures.
+- **C3 changes against 06:**
+  - SNR 10: 46 gained, 9 lost.
+  - SNR 20: 12 gained, 15 lost; 36 recovered by neither. The SNR 20 bar was set 6 points above
+    06's own rate, so parity does not pass.
+- **C4 extras:**
+  - 9 stars became unscoreable: TLS's period left the odd or the even transits empty. This is the
+    failure class T2 also shows (3–14 per SNR).
+  - Means: ΔSDE +0.11, Δp(v2) +0.021.
+  - Share above τ 0.489: 5.2% → 6.5%.
+  - Reported only: Δsnr +0.24 (06 median 4.40); ΔSDE_raw −0.055; Δdepth −2.8e-5;
+    Δdepth_mean_even −3.3e-5; Δrp_rs +0.0006; Δdepth_mean_std −2.6e-8; Δp(fe3fa82f) −0.0066.
+  - The search step masked 2%.
+- **C5 extras:**
+  - 256 eligible FPs; 35 of the 100 drawn have a secondary comment and 80 have a depth
+    ≥ 10,000 ppm.
+  - Secondary flags: 11 gained, 3 lost. Odd/even flags: 3 gained, 3 lost.
+  - Primary depth v2/06: median 1.41. The search step masked 39 of the 100.
+
+**Reported, not a criterion (Y).** On the 353 undetected transiting hosts with a TOI ephemeris,
+TLS on cleaning-v2 curves recovers the known period for **118 = 33.4%**: 2 min 51/252, 20 s 64/97,
+other 3/4. All 353 are undetected on 06 by definition. O.4's BLS-on-P1 estimate was 41%; the method
+differs.
+
+**Post-hoc diagnosis.** This is analysis only, not a change to any criterion. Source:
+`code/diagnose_v2.py` (gitignored), run on the stored job state; nothing was rerun.
+
+- **C1: the SDE ≥ 7 gate leaves long-duration planets unmasked.**
+  - When the search step masks, the depth ratio is 1.00 in every duration bin. When it does not,
+    the ratio is 0.94, 0.77 and 0.54 in the 1.5–3, 3–5 and > 5 h bins.
+  - Share masked by duration bin: 60%, 63%, 43%, 10%.
+  - The BLS peak was at the known period, or a harmonic, for 96–100% of planets in the 3–5 h and
+    > 5 h bins. The search found the planet; its SDE (median 6.2 for the 194 unmasked > 3 h
+    planets) fell short of 7.
+  - For only 7% of those 194 was the known period beyond the search grid.
+  - Unmasked, cleaning v2 behaves like O.4's P1 (> 5 h: 0.546 vs 0.543).
+  - On no-transit stars the SDE has median 3.8 and 95th percentile 5.5 (2.0% masked).
+- **C2: the 70 misses (at most 59 allowed) are weak, short and unmasked.**
+  - 99% of the misses are unmasked, against 50% of all 995.
+  - Median duration 1.7 h (all 995: 2.4 h); median TLS SDE 5.1.
+  - TLS period against the host's first known period: 13 below half, 16 non-harmonic between ½
+    and 2, 7 above double.
+- **C3 at SNR 20: cleaning v2 helps long transits and hurts short ones.**
+  - By duration: > 5 h 65% vs 06 24%; 3–5 h 80% vs 80%; 1.5–3 h 85% vs 91%; < 1.5 h 90% vs 94%.
+  - By period: 7–12 d 73% vs 62%; < 3 d 89% vs 95%.
+  - Hypothesis, not tested: the 1-d window leaves more stellar variability than 06's 13.4-h window
+    at 2 min, and that costs short transits on T2's fixed σ scale.
+
+**Part D -- disk (read-only; nothing deleted).** Source: `results/diskplan.txt`.
+- **lightkurve cache:** 63.4 GiB in all: TESS 59.6, HLSP 2.7, Kepler 1.0, K2 0.0.
+  - TESS SPOC files: 18,734 (16,325 at 2 min, 2,361 at 20 s, 48 target-pixel files).
+- **Raw CSVs in `data/` plus pilot raw:** 12,188 files, 64.9 GiB.
+- **Cache files that duplicate a raw CSV:** 6,797 files, **17.5 GiB** (20 s 6.1, 2 min 11.4).
+  - Match rule: same TIC, same cadence, and a CSV that covers the sector's span.
+  - Content check: identical on every quality-0 cadence for 80/80 random pairs.
+  - By the matching CSV's folder: known_lightcurves 9.3, unknown_lightcurves 4.7,
+    known_lightcurves_negative 2.4, raw_8sector 0.8, retrain_pipeline/raw 0.4 GiB.
+- **Not duplicates:**
+  - 11,889 light-curve files, 36.2 GiB. Of these, 36.1 GiB are other sectors of stars we hold;
+    0.1 GiB are stars with no CSV.
+  - 5.88 GiB of target-pixel files.
+  - 2 FITS files are truncated.
+- **Caveat:** the cache's FITS headers (TESSMAG, CDPP, camera) have been used as a metadata source.
+  Extract them to a table before any deletion.
+- **Full-reprocess projection** (10,905 curves, gzipped, from O.4): about 5.7 GiB.
+  - Free now: 43 GiB; the 30 GiB guard leaves about 7 GiB of margin.
+  - Removing the verified duplicates would add 17.5 GiB.
+
+**Part E -- verdict: FAIL.** C1, C2 and C3 missed their bars. Per P.1, **no reprocess**, and no
+reprocess plan is given.
+- 06 stays the cleaning of record, and fe3fa82f stays in production.
+- Any cleaning v2.1 needs a new pre-registration.
+- The diagnosis points at two things a v2.1 could test:
+  - the masking gate for long transits (C1, and C3 above 5 h);
+  - residual variability on short transits (C2, and C3 below 3 h).
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
