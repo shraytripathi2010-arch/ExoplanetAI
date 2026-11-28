@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to main content</a>
 <header class="topbar">
   <div class="topbar-inner">
     <a class="brand" href="{{ url_for('dashboard') }}">
@@ -37,7 +38,7 @@
   and nothing shown here is a confirmed exoplanet.</span>
 </div>
 
-<main>
+<main id="main" tabindex="-1">
 {% block content %}{% endblock %}
 </main>
 

@@ -2,6 +2,8 @@
 {% block title %}Dashboard -- Exoplanet Candidate Tracker{% endblock %}
 {% block content %}
 
+<h1 class="page-title">Dashboard</h1>
+
 <section class="stat-row">
   <div class="stat"><span class="stat-label">Total candidates tracked</span><span class="stat-value">{{ counts.total }}</span></div>
   <div class="stat"><span class="stat-label">High evidence tier</span><span class="stat-value tier-high">{{ counts.by_tier.get('High', 0) }}</span></div>

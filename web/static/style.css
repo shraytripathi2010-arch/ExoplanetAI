@@ -41,10 +41,13 @@
   --low: #606a76;              /* WAS 4.38:1 FAIL -> 4.51:1 on --low-bg */
   --low-bg: #e6e9ec;
 
-  /* -- semantic status -- */
-  --pass: #1c7a52;
+  /* -- semantic status --
+     --pass and --caution share their backgrounds with --high and --medium, and
+     now share their text colours too. The earlier contrast pass fixed the tier
+     tokens but left these two failing (badges, status icons). */
+  --pass: #1c7951;             /* WAS #1c7a52 = 4.49:1 FAIL -> 4.55:1 on --pass-bg (= --high) */
   --pass-bg: #dcf1e6;
-  --caution: #9c6b13;
+  --caution: #8d6011;          /* WAS #9c6b13 = 3.82:1 FAIL -> 4.53:1 on --caution-bg (= --medium) */
   --caution-bg: #f5e8c9;
   --fail: #a83f2e;
   --fail-bg: #f6e0da;
@@ -111,6 +114,23 @@ input[type="checkbox"], input[type="radio"] { min-width: 24px; min-height: 24px;
 input[type="text"], input[type="search"], input[type="number"], textarea { min-height: 44px; }
 /* Table sort links: enlarge the hit area without changing the visual row height. */
 .candidate-table th a { min-height: 44px; display: inline-flex; align-items: center; }
+
+/* Skip link: first Tab stop on every page, off-screen until focused. */
+.skip-link {
+  position: absolute; left: var(--sp-4); top: -100px; z-index: 100;
+  background: var(--brand); color: #fff; padding: 0.7rem 1.1rem; border-radius: var(--radius-sm);
+  font-weight: 600; font-size: var(--text-sm); text-decoration: none;
+  min-height: 44px; display: inline-flex; align-items: center;
+}
+.skip-link:focus { top: var(--sp-2); color: #fff; }
+/* <main tabindex="-1"> receives focus from the skip link; it is not a control. */
+main:focus { outline: none; }
+
+/* Page titles on pages whose content is a set of cards. */
+.page-title { font-size: var(--text-xl); margin: 0 0 var(--sp-4); }
+
+/* A visible label above a form field (e.g. the CTOI summary textarea). */
+.field-label { display: block; font-size: var(--text-sm); font-weight: 600; margin: 0 0 var(--sp-2); }
 
 /* =====================================================================
    HEADER / NAV
@@ -464,7 +484,12 @@ button.btn-secondary:hover { background: var(--bg-inset); }
   main { padding: var(--sp-5) var(--sp-4) 4rem; }
   .card { padding: var(--sp-4); }
   .topbar-inner { padding: 0.75rem 1rem; }
-  .brand-text { display: none; }
+  /* Hide the logo text visually only: display:none also removed it from the
+     accessibility tree, leaving an icon-only link with no accessible name. */
+  .brand-text {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
   .detail-head h1 { font-size: var(--text-lg); }
   .pipeline-step-label { display: none; }
   .stat-row { grid-template-columns: repeat(2, 1fr); }

@@ -2,6 +2,8 @@
 {% block title %}Candidates -- Exoplanet Candidate Tracker{% endblock %}
 {% block content %}
 
+<h1 class="page-title">Candidates</h1>
+
 <section class="stat-row">
   <div class="stat"><span class="stat-label">Total candidates</span><span class="stat-value">{{ counts.total }}</span></div>
   <div class="stat"><span class="stat-label">Pass combined filter</span><span class="stat-value accent">{{ counts.combined_filter_pass }}</span></div>
@@ -21,6 +23,7 @@
 </section>
 
 <section class="card">
+  <h2>Candidate list</h2>
   <form method="get" class="filter-form">
     <label>Evidence tier
       <select name="tier" onchange="this.form.submit()">

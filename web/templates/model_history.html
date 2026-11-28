@@ -2,6 +2,8 @@
 {% block title %}Model History -- Exoplanet Candidate Tracker{% endblock %}
 {% block content %}
 
+<h1 class="page-title">Model history</h1>
+
 <div class="card">
   <h2>Currently live model</h2>
   <p class="muted">
@@ -64,12 +66,14 @@
 {% endif %}
 
 <div class="card">
-  <h2>Model version history</h2>
+  <h2 id="versions-heading">Model version history</h2>
   <p class="muted">Every version the continuous-retraining pipeline has ever trained, whether or
   not it was promoted. Versioned files live under <code>models/versions/</code> so any previous
   version can be restored -- promotion never deletes what came before.</p>
   {% if versions %}
-  <div class="table-wrap">
+  {# tabindex + role + name: the table is wider than a phone screen, and a scroll
+     container with nothing focusable inside cannot be scrolled from the keyboard. #}
+  <div class="table-wrap" role="region" tabindex="0" aria-labelledby="versions-heading">
     <table class="candidate-table">
       <thead>
         <tr>
@@ -103,13 +107,13 @@
 </div>
 
 <div class="card">
-  <h2>Retrain attempt log</h2>
+  <h2 id="attempts-heading">Retrain attempt log</h2>
   <p class="muted">Every time the scheduler found enough new labeled examples to justify a
   retrain, logged here regardless of outcome -- including attempts that did NOT get promoted,
   and why. Consistent with how this project has always preferred showing negative results over
   hiding them.</p>
   {% if attempts %}
-  <div class="table-wrap">
+  <div class="table-wrap" role="region" tabindex="0" aria-labelledby="attempts-heading">
     <table class="candidate-table">
       <thead>
         <tr>
