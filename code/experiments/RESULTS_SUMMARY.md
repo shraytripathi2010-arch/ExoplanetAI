@@ -2612,6 +2612,196 @@ and no reprocess plan is given.
   06's detected planets, and at SNR 20 it does not beat 06 by the 7.2 points that the 90% bar
   needs; it falls 2.8 points below.
 
+### P.5 CLEANING V2.2 -- PRE-REGISTRATION (2026-11-28; committed before v2.2 is built or run)
+
+**What this replaces, stated plainly.** P.5 is written after v2.1's result (P.4) and before any
+v2.2 run. It replaces two bars from P.3b:
+- **C2(c)** required ≥ 06's rate minus 2 points on planets 06 itself had selected, where 06 scores
+  100% by construction. That bar was unfair.
+- **The SNR-20 bar of 90%** had no baseline: it asked for 7 points above 06 rather than "not worse
+  than 06".
+
+Both become paired "not worse than 06" tests on fresh samples.
+
+**The P.3a/P.4 holdout is not reused.**
+- No curve used in P.2–P.4 is used here.
+- Every P.3a DEV star is excluded from every P.5 sample.
+- HOLDOUT stars enter only the transiting sample, and only through TESS sectors never used in
+  training or P.2–P.4.
+
+**How the design was reached, including a look at P.4 data.**
+- **The design as first proposed:** run 06 and v2.1, TLS on each, and keep the track with the
+  higher SDE.
+- **The simulation:** before registering, that rule was simulated on stored P.4 outputs, where both
+  tracks' TLS results already exist. It would fail C1.
+  - 06 had the higher SDE on about 70% of detected planets: its shorter window gives a cleaner
+    periodogram even while it shrinks the transit.
+  - Its shrunken depth then becomes v2.2's depth. Median depth kept: 2 min 0.816, 1.5–3 h 0.836,
+    3–5 h 0.550, > 5 h 0.625.
+- **The change:** a margin, chosen on DEV.
+- **What this means for the holdout:** it has informed the design, which is one more reason P.5
+  uses fresh samples.
+
+**Design (frozen here; the module is built after this commit).** `code/cleaning_v22.py` wraps two
+tracks and never modifies either.
+- **06 track:** 06's own `clean_light_curve` and `compute_all_features` (TLS), from
+  `06_download_unknown.py`, unchanged.
+- **v2.1 track:** `cleaning_v21.clean` with its frozen defaults (md5 3b684d36; the module refuses
+  any other), then the same `compute_all_features`.
+- **Choice:** use the v2.1 track unless 06's TLS SDE beats it by at least **m = 1.75**.
+  - If one track returns no features (a cleaning failure or "required feature not computable"),
+    the other is used. If neither returns features, the star is a failure.
+- **Output:** the chosen track's feature row, the name of the chosen track, and both tracks' SDE,
+  period and status, recorded for every star.
+
+**Choosing m (DEV only, stored outputs only; no TLS was run).** Code:
+`data/cleaning_v2_validation/code/margin_p5.py`; outputs `sweep/margin_p5.{txt,csv}`.
+- **Inputs:**
+  - 06 track: SDE and period from `training.csv`, the T2 states and `training_v2.csv`; depth from
+    Stage A's 06 replica.
+  - v2.1 track: Stage B's g5_p1_DUAL TLS outputs and Stage A's depth.
+- **Rule:** the smallest m on a grid of 0–40 in steps of 0.25 at which every DEV C1 bin has median
+  depth ratio ≥ 0.95.
+- **Result: m = 1.75.** At m = 1.5 the lowest bin is 0.945. Every larger grid value also passes.
+
+| DEV at m | C1 lowest bin | 06 track on C1 planets | DET recall | SNR 10 | SNR 20 |
+|---|---|---|---|---|---|
+| 0 (the higher SDE wins) | 0.513 | 63% | 98.5% | 64.2% | 89.2% |
+| 1.0 | 0.845 | 43% | 97.5% | 65.0% | 89.2% |
+| 1.5 | 0.945 | — | 97.2% | 65.0% | 88.3% |
+| **1.75** | **0.965** | 28% | 97.2% | 65.0% | 88.3% |
+| ∞ (v2.1 alone) | 0.985 | 3% | 96.7% | 63.3% | 85.8% |
+
+- 06's DEV rates: DET 100% (by selection), SNR 10 51.7%, SNR 20 85.8%.
+- **At m = 1.75 on DEV:**
+  - C1 bins: 20 s 0.994, 2 min 0.969, other 1.012, < 1.5 h 0.974, 1.5–3 h 0.966, 3–5 h 0.980,
+    > 5 h 0.965.
+  - Paired difference against 06: DET −2.8 [−4.5, −1.3]; SNR 10 +13.3 [+6.7, +20.0]; SNR 20 +2.5
+    [−0.8, +6.7].
+  - C4 (120 stars): median ΔSDE 0.00, 95th percentile +1.10; median Δp(v2) 0.0000, mean +0.021;
+    share above τ 5.8% → 8.3%.
+  - The DET sample here is 06-selected, so its −2.8 is the old unfair comparison, shown for
+    information only.
+- The C1 margin on DEV is thin: three bins sit at 0.965–0.969.
+
+**Samples (fresh; local data only; no downloads).** Code:
+`data/cleaning_v2_validation/code/sample_p5.py` (md5 48889dc0045c1821fbd3495f8670dc99). Outputs in
+`p5/`.
+
+| Sample | Used by | n | Definition | md5 |
+|---|---|---|---|---|
+| TR | C2, C1 | 600 | random transiting hosts on an unused sector | 693eaafddcea1f7384997ea4f7961257 |
+| C1X | C1 only | 442 | every other pool host with a TOI ephemeris | 6ec53a6768a25ad624dcbd1172de21a3 |
+| NT | C3, C4 | 197 | fresh no-transit stars | 923037911751995297322812eb7e4053 |
+| FP | C5 | 156 | fresh false positives | 426e1fe302140fd97f1408b26d975a52 |
+
+- **TR pool.** The 3,399 transiting hosts of P.3a's universe, minus every P.3a DEV star (2,622
+  left). A host qualifies if it has at least one cached SPOC TESS sector (2-min or 20-s light curve)
+  that no local raw CSV of that TIC overlaps in time, at any cadence. That leaves 2,221 hosts.
+  - The overlap check uses Part D's inventory of every raw folder. A CSV's whole first-to-last span
+    counts as used, so the rule is conservative.
+  - Training curves are single-sector (99.6% span ≤ 30 d), so one sector per host matches training.
+- **TR draw.** Hosts in order of md5("P5tr|" + host), without regard to 06's past result.
+  - Sectors for each host are tried in order of md5("P5sector|host|sector"), 2-min preferred to
+    20-s.
+  - The first file that reads completely becomes the host's curve. The first 600 hosts are taken.
+  - Composition: 2-min 532, 20-s 68; P.3a HOLDOUT 244, in no P.3a set 356; DET 106 (17.7%),
+    UND 53.
+- **C1 ephemeris.** The lowest-numbered non-FP/FA TOI on the same TIC whose period is within 1% of
+  an archive transiting period, with Epoch, Period and Duration > 0. This is O.4's catalogue rule.
+  - 157 TR hosts have one; C1X adds 442 more (DET 293), for 599 candidates.
+- **NT.** Every training_v2 test-split negative (T2's population) that T2 did not draw: 197 of 497.
+- **FP.** The 256 FPs eligible under P.1's C5 rule, minus P.1's 100-star draw.
+  - 52 have a secondary comment; 122 have depth ≥ 10,000 ppm.
+- **Curves from the cache.** Each file is read with `lightkurve.read(path).to_pandas().reset_index()`,
+  which is 06's own download path (`download_one_star`). A unit test (below) must show it reproduces
+  existing raw CSVs exactly.
+
+**Two selection effects, stated before the result.**
+- **Toward 06 (conservative).** A host 06 detected in its training sector is likely easier for 06
+  in the new sector too, so any bias from reusing hosts favours 06.
+- **Toward v2.2.** Requiring an unused cached sector under-represents hosts 06 detected: 18.6% of
+  the pool, 17.7% of TR, against 22.0% of all non-DEV universe hosts. Fewer of the hosts where v2.2
+  can lose to 06 are in the sample, which slightly favours v2.2.
+  - C2 is therefore also reported reweighted to the universe's DET share, as a reported number,
+    not a criterion.
+
+**Criteria** (all must pass).
+- **Common rules.**
+  - The baseline is always the 06 track run fresh by the same module on the same curve. Stored rows
+    are not used as the baseline.
+  - Recovered = the chosen track's TLS period within 1% of a known period × {1, 2, ½, 3, ⅓}.
+    Known periods = archive ∪ non-FP/FA TOI.
+  - A failure counts as not recovered, on either side.
+  - Paired tests: 95% bootstrap CI of the mean difference (v2.2 − 06), 10,000 resamples of stars,
+    RandomState(2027).
+- **C1, depth kept on the chosen track.**
+  - Planets: TR ∪ C1X with a TOI ephemeris and reference sig ≥ 5 (reference depth > 0).
+  - Ratio = depth on the chosen track's cleaned curve / reference depth. Depth is O.4's
+    `clean_attn.measure` at the TOI ephemeris. The reference is O.4's local straight-line baseline
+    per transit, on the same new-sector raw curve.
+  - **Pass:** median ≥ 0.95 in every non-empty cadence bin (20 s, 2 min; "other" will be empty,
+    since SPOC only) and every duration bin (TOI duration: < 1.5, 1.5–3, 3–5, > 5 h).
+  - Planets with no output are reported and excluded.
+- **C2, recall on TR (600).** v2.2 paired against the 06 track.
+  - **Pass:** CI lower bound ≥ −2 points.
+  - Reported: DET and non-DET hosts separately; HOLDOUT and no-set hosts; the reweighted estimate.
+- **C3, injections on NT (197).** T2's recipe:
+  - geometry drawn with seed TIC mod 2³²;
+  - radius solved to the target SNR on the stored 06-processed curve's σ;
+  - the model multiplied into the raw curve.
+  - Recovered = within 1% of P_inj × {1, 2, ½, 3, ⅓}.
+  - **Pass:** CI lower bound ≥ −2 points at SNR 10, and separately at SNR 20.
+- **C4, no-transit safety on NT (197), uninjected.**
+  - **Pass:** median ΔSDE (v2.2 − 06 track) ≤ +0.5 **and** median Δp(v2) ≤ +0.02. The v2_candidate
+    model is used, with non-TLS features from the training_v2 rows.
+  - **Reported:** the 95th-percentile ΔSDE, because two looks can raise false alarms. Also the
+    share above τ 0.489, the mean, and Δp(fe3fa82f).
+  - Failures are reported and excluded.
+- **C5, binary flags on FP (156).** Secondary-eclipse (≥ 5.0σ) and odd/even (≥ 5.24σ)
+  significance at the TOI FP ephemeris (vetting_gates), on the chosen track's curve and on the 06
+  track's curve.
+  - **Pass:** for each gate, flagged under v2.2 ≥ flagged under 06.
+
+**Unit tests (Part 3, before the run; DEV stars are used only to check reproduction, not to
+measure).**
+- **(i) Cache reader:** cached FITS files that duplicate existing raw CSV sectors must reproduce
+  those CSVs exactly (columns and values).
+- **(ii) 06 track:** must equal 06's own functions on the same file. Its features must equal the
+  stored rows exactly: `training_v2.csv` for DEV T2 stars and `training.csv` for DEV detected
+  planets.
+- **(iii) v2.1 track:** must equal `cleaning_v21.clean` exactly. Its features must equal Stage B's
+  stored g5_p1_DUAL outputs for the same DEV stars.
+- **(iv) The choice rule:** checked on constructed SDE pairs, including the missing-feature cases.
+- Any mismatch: stop before the run.
+
+**Expected on fresh data, from DEV.** These are predictions recorded before the run, not bars.
+
+| Criterion | Expected | DEV evidence |
+|---|---|---|
+| C1 | likely pass, thin margin | bins 0.965–0.994; a small bin can miss by sampling |
+| C2 | likely pass | P.4's v2.1 alone was +2.9 [+0.8, +4.9] on random hosts |
+| C3 SNR 10 | likely pass | DEV +13.3 |
+| C3 SNR 20 | borderline | DEV +2.5 [−0.8, +6.7] |
+| C4 | likely pass | medians 0.00 / 0.0000; 95th percentile ≈ +1.1 |
+| C5 | not measurable on DEV | — |
+
+**Run plan.**
+- **Jobs:** TR 600, C1X 442, NT 197 × 3 (uninjected, SNR 10, SNR 20), FP 156. That is 1,789
+  curves; each runs both tracks, so 3,578 TLS runs.
+- **Time:** about 36 s each (P.4's measured average), so about 36 CPU hours. That is **≈ 6.0 h on
+  6 workers** (7.2 h on 5, 9.0 h on 4).
+- **Disk guard:** 30 GiB. If the guard stops the run, it resumes on 4 workers; worker count does
+  not change any result.
+- **Outputs:** `data/cleaning_v2_validation/state22/` and `results/validation_v22.txt`, both
+  gitignored.
+- **Results:** registered separately as P.6, with the v2.2 module's md5.
+- **Secondary report, only if time allows after the main run, and not a criterion:** transiting
+  archive hosts not in the training set (requires downloads).
+
+**FAIL.** Any of C1–C5 missed → report; do not reprocess. 06 stays the cleaning of record, and
+fe3fa82f stays in production. **PASS** → write a full reprocess plan; do not start it.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
