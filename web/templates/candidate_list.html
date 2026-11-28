@@ -44,7 +44,7 @@
   <table class="candidate-table" id="candidate-table">
     <thead>
       <tr>
-        <th></th>
+        <th><span class="visually-hidden">Details</span></th>
         <th><a class="{{ 'is-sorted' if sort_by=='tic_id' }}" href="?sort=tic_id&dir={{ 'asc' if sort_by=='tic_id' and not ascending else 'desc' }}{{ '&tier='+tier_filter if tier_filter }}{{ '&combined_only=1' if combined_only }}">TIC ID {{ ('&#9650;' if sort_by=='tic_id' and ascending else ('&#9660;' if sort_by=='tic_id' else ''))|safe }}</a></th>
         <th><a class="{{ 'is-sorted' if sort_by=='predicted_probability' }}" href="?sort=predicted_probability&dir={{ 'asc' if sort_by=='predicted_probability' and not ascending else 'desc' }}{{ '&tier='+tier_filter if tier_filter }}{{ '&combined_only=1' if combined_only }}" title="{{ score_tooltip }}">Resemblance {{ ('&#9650;' if sort_by=='predicted_probability' and ascending else ('&#9660;' if sort_by=='predicted_probability' else ''))|safe }}</a></th>
         <th><a class="{{ 'is-sorted' if sort_by=='clean' }}" href="?sort=clean&dir={{ 'desc' if sort_by=='clean' and ascending else 'asc' }}{{ '&tier='+tier_filter if tier_filter }}{{ '&combined_only=1' if combined_only }}" title="Clean first: rejected last, then physics blocks, then fewest warnings, then the most visible transit">Checks {{ ('&#9650;' if sort_by=='clean' and ascending else ('&#9660;' if sort_by=='clean' else ''))|safe }}</a></th>

@@ -24,19 +24,21 @@
 </header>
 
 {% if running_run %}
-<div class="run-banner" data-run-id="{{ running_run.run_id }}">
+{# Both notices sit outside <main> so the skip link jumps past them, so each
+   is its own labelled landmark rather than loose content (axe "region"). #}
+<section class="run-banner" aria-label="Update status" data-run-id="{{ running_run.run_id }}">
   <span class="run-banner-dot" aria-hidden="true"></span>
   <strong>Update running</strong>
   <span id="run-banner-text" class="mono">{{ running_run.current_stage }} &mdash; {{ running_run.progress_text }}</span>
-</div>
+</section>
 {% endif %}
 
-<div class="scope-note">
+<aside class="scope-note" aria-label="About this tool">
   <span class="scope-note-icon" aria-hidden="true">i</span>
   <span>This tool is an independent research pipeline that finds and ranks unexamined TESS stars
   as possible-planet candidates for human review. It is <strong>not a planet-discovery machine</strong>,
   and nothing shown here is a confirmed exoplanet.</span>
-</div>
+</aside>
 
 <main id="main" tabindex="-1">
 {% block content %}{% endblock %}
