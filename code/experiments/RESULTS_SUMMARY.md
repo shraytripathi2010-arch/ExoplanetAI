@@ -2850,6 +2850,136 @@ used (a DEV planet, a DEV T2 star, one of P.1's FPs), not on fresh P.5 stars.
 computed with different stellar-parameter settings from the ones 06 uses when it scores new
 candidates. This was not investigated here.
 
+### P.6 RESULT (2026-11-29): FAIL -- C1 missed in three bins; C2–C5 pass. Not reprocessed.
+
+**Module.** `code/cleaning_v22.py`, md5 33fd929a53f8ee33a452c389c5012693 (commit 9385b731).
+- It runs 06 and frozen v2.1 (md5 3b684d36) and takes v2.1 unless 06's SDE is higher by
+  M_SDE = 1.75 or more.
+- Harness `validate_v22.py` md5 12518c1d; analysis `analyse_v22.py` md5 bd52b6bf. Both are unchanged
+  from the amendment.
+- All four sample files matched their P.5 md5s at start.
+
+**Run.** All 1,789 P.5 jobs (TR 600, C1X 442, NT0/NT10/NT20 197 each, FP 156), each on both tracks.
+- 0 pipeline errors.
+- 42 jobs where both tracks failed with "Required feature(s) not computable": TR 12, C1X 15,
+  NT10 1, NT20 8, FP 6, NT0 0. These are counted as not recovered on both sides.
+- Job CPU time 45.7 h (TR 17.0, C1X 12.5, NT0 4.1, NT10 4.2, NT20 4.2, FP 3.7). P.5 estimated about 36.
+
+**Wall time: 8.82 h** in one segment: 2026-11-28 18:58:40 → 2026-11-29 03:48:08 on 6 workers. P.5
+estimated about 6.0 h.
+- **Why it was slower:** the Mac was on battery with Low Power Mode on. At 19:18 it was at 16%,
+  with Low Power Mode on; at 03:48 it was on battery at 62%. 2-min TR jobs ran at a median of 134 s,
+  against P.4's average of 36 s per TLS run.
+- **Disk:** 45.9 GiB free at start; the 30 GiB guard never triggered.
+
+**Criteria.**
+
+| | Measure | v2.2 | 06 track | Bar | |
+|---|---|---|---|---|---|
+| C1 | depth ratio, 20 s (n 178) | 0.962 | 0.008 | ≥ 0.95 | ok |
+| | 2 min (n 280) | **0.915** | 0.585 | ≥ 0.95 | **miss** |
+| | duration < 1.5 h (n 45) | 0.985 | 0.908 | ≥ 0.95 | ok |
+| | 1.5–3 h (n 201) | 0.956 | 0.555 | ≥ 0.95 | ok |
+| | 3–5 h (n 162) | **0.915** | 0.380 | ≥ 0.95 | **miss** |
+| | > 5 h (n 50) | **0.276** | 0.030 | ≥ 0.95 | **miss** |
+| **C1** | | | | | **FAIL** |
+| C2 | TR recall (600), paired: +3.3 [+1.7, +5.0] | 19.8% | 16.5% | CI lower bound ≥ −2 pts | ok |
+| **C2** | | | | | **PASS** |
+| C3 | SNR 10 (197), paired: +10.7 [+4.6, +16.8] | 64.0% | 53.3% | CI lower bound ≥ −2 pts | ok |
+| | SNR 20 (197), paired: +1.5 [+0.0, +3.6] | 86.3% | 84.8% | CI lower bound ≥ −2 pts | ok |
+| **C3** | | | | | **PASS** |
+| C4 | median ΔSDE (197 of 197) | +0.00 | — | ≤ +0.5 | ok |
+| | median Δp(v2) | +0.0000 | — | ≤ +0.02 | ok |
+| **C4** | | | | | **PASS** |
+| C5 | secondary flags ≥ 5.0σ (156 FPs) | 10 | 7 | v2.2 ≥ 06 | ok |
+| | odd/even flags ≥ 5.24σ | 14 | 5 | v2.2 ≥ 06 | ok |
+| **C5** | | | | | **PASS** |
+
+Notes on the table:
+- **C1:** 599 planets have a TOI ephemeris. 471 pass the reference filter and 458 have an output;
+  the 13 failures are excluded. Overall median 0.943; "other" cadence is empty, as expected.
+  - The v2.1 track alone gives 20 s 0.968, 2 min 0.982, < 1.5 h 0.997, 1.5–3 h 0.983,
+    3–5 h 0.973, > 5 h 0.493.
+  - The 06 track keeps 0.008 at 20 s. Its 401-point window is 2.2 h at that cadence.
+- **C2:** gained 24, lost 4.
+  - DET hosts (106): 85.8% vs 70.8%, so 06 itself found only 71% of hosts it had detected in
+    another sector.
+  - Non-DET hosts (494): 5.7% vs 4.9%.
+  - HOLDOUT (244): 45.9% vs 37.7%; hosts in no P.3a set (356): 2.0% vs 2.0%.
+  - Reweighted to the universe's DET share of 22.0%: +4.0 (reported, not a criterion).
+- **C3:** SNR 10 gained 31 and lost 10; SNR 20 gained 3 and lost 0.
+- **C4:** 95th-percentile ΔSDE **+1.69** (DEV +1.10), mean +0.15. Δp(v2) mean +0.031. The share
+  above τ 0.489 rose from 4.1% to 6.6%. Δp(fe3fa82f) median +0.0000.
+- **C5:** secondary gained 3 and lost 0; odd/even gained 11 and lost 2. 6 failures.
+- **Chosen track** (v2.1 / 06 / none):
+  - TR 89 / 9 / 2%; C1X 76 / 21 / 3%;
+  - NT0 94 / 6 / 0%; NT10 85 / 14 / 1%; NT20 53 / 43 / 4%;
+  - FP 75 / 21 / 4%.
+
+**Why C1 failed.** This is a post-hoc description, not a criterion. Source: `diag_v22_c1.py`,
+md5 9cb0a1e3; `results/diag_v22_c1.{txt,csv}`. Two separate causes:
+1. **2 min and 3–5 h: the margin did not carry over from DEV.**
+   - The rule chose the 06 track for 87 of 280 2-min planets and 42 of 162 planets of 3–5 h.
+   - For those planets the 06 track kept a median 0.62 and 0.42 of the depth. The v2.1 track kept
+     0.99 and 1.00.
+   - Both bins pass on the v2.1 track alone.
+   - A post-hoc sweep on this sample would clear both at m ≥ 2.5. It is recorded only as a
+     description; it is not a result and does not change the verdict.
+2. **> 5 h: v2.1 itself fails (0.493), so no margin can rescue it.**
+   - When v2.1's first BLS pass does not reach the gate (SDE 5), nothing is masked, and DUAL
+     mostly takes the short track: 06's 0.557-d window, about 13 h. That window flattens a transit
+     longer than 5 h much as 06 does. For 9 of the 26 unmasked planets, the v2.1 output equals 06's
+     exactly, with the same SDE and the same depth. All such cases are at 2-min cadence, where the
+     short track is 06's own 401-point window.
+   - Within the > 5 h bin:
+
+     | Planets | n | Masked | Median ratio | Short track |
+     |---|---|---|---|---|
+     | masked | 24 | 100% | 0.916 | — |
+     | unmasked | 26 | 0% | 0.213 | 85% |
+     | ≤ 2 transits in the sector | 20 | 5% | 0.193 | — |
+     | > 2 transits in the sector | 30 | 77% | 0.878 | — |
+
+   - By duration: 5–7 h 0.70, 7–10 h 0.12, > 10 h 0.11.
+3. **Why P.4 passed C1 and this did not.** P.4's C1 planets were DET planets, which 06 had already
+   detected, and the search step masked 88% of them (> 5 h: 0.994, n 30).
+   - P.5's fresh C1 sample is not selected on detection: 74% masked overall, 48% in the > 5 h bin.
+   - In the > 5 h bin, the 20 hosts 06 had detected elsewhere kept 0.925; the other 30 kept 0.231.
+   - **So P.4's C1 pass measured only the masked path.** C1 measured on detected planets cannot
+     show what cleaning does to a transit the search misses.
+
+**Against P.5's expectations.**
+
+| Criterion | Expected | Result |
+|---|---|---|
+| C1 | likely pass, thin margin | **miss**: 2 min 0.915, 3–5 h 0.915, > 5 h 0.276 |
+| C2 | likely pass | pass, +3.3 [+1.7, +5.0] |
+| C3 SNR 10 | likely pass | pass, +10.7 |
+| C3 SNR 20 | borderline | pass, +1.5 [+0.0, +3.6] |
+| C4 | likely pass | pass; 95th percentile +1.69, above DEV's +1.1 |
+| C5 | not measurable on DEV | pass |
+
+**Verdict: FAIL** (C1).
+- Per P.5: no reprocess, and no reprocess plan is written.
+- 06 stays the cleaning of record. fe3fa82f stays in production: best_model.joblib md5
+  fe3fa82f36cc978396c68be07d6057f9 and training.csv md5 60cc60e20bf791d70401ce53e7eba52a, both
+  checked after the run.
+
+**Not done.** The secondary report on new archive hosts (P.5's option 1, which needs downloads) was
+not run. It was never a criterion, and C1 already sets the verdict.
+
+**What this points to.** These are observations, not a plan or a pre-registration:
+- A successor needs a final window that does not fall back to 06's length when nothing is masked,
+  or some other protection for long transits the search does not find.
+- C1 has to be measured on a sample not selected on detection, as it was here.
+- Any track margin has to be chosen on such a sample.
+
+**Files** (gitignored):
+- `data/cleaning_v2_validation/state22/` (1,789 states);
+- `results/validation_v22.{txt,json}`;
+- `results/diag_v22_c1.{txt,csv}`;
+- `logs/validate_v22.log`.
+
 ---
 
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
