@@ -2982,6 +2982,55 @@ not run. It was never a criterion, and C1 already sets the verdict.
 
 ---
 
+## R. TRAINING.CSV ROWS MIX TWO TLS RUNS -- added 2026-11-29
+
+This follows up P.5's side observation. It was a read-only check: no change to code, models,
+training.csv or the app.
+
+**Provenance.** Each training.csv row combines columns from two different stage-3 TLS runs. A
+script that is not in the repo merged them.
+- **03, solar-default R★/M★** (TLS default ranges, no binning): SDE_raw, FAP, period_uncertainty,
+  depth_mean, depth_mean_std, depth_mean_even, depth_mean_odd, odd_even_mismatch, rp_rs, snr,
+  transit_count, distinct_transit_count, empty_transit_count (13 model inputs), plus T0, which
+  sets the var_* features.
+- **05d, per-star R★/M★** (the same ranges 06 uses): SDE, period, duration, depth, chi2red_min,
+  depth_consistency_std, secondary_eclipse_depth, transit_shape_ratio, and depth_duration_ratio,
+  which is derived from them.
+- This was confirmed numerically. Rerunning 03 reproduces its columns in 48/48 sample rows. 06
+  reproduces the 05d columns to ≤ 2e-7.
+
+**The two runs often found different periods.** 03's period is more than 1% from the row's
+`period` in:
+- 17% of detected planets (163 of 956);
+- 59% of label-1 rows (2,476 of 4,219);
+- 35% of label-0 rows (407 of 1,154).
+
+In those rows, snr, SDE_raw, T0, the odd/even features and the transit counts describe a different
+periodogram peak from `period` and `SDE`.
+
+**Skew check, recomputing detected planets through 06's path.**
+- **v2 T1:** 0.966 on the 06 path against 0.962 registered (97 of 99 test planets are scoreable
+  through 06). The change is −0.004 [−0.013, +0.002], so there is no inflation, and T1 still
+  passes.
+- **T2:** unaffected. Both sides already went through 06.
+- **T3:** still passes on a same-path basis, with a median drop of −0.766 and 99% of stars
+  dropping (registered: −0.781, 96%).
+- **fe3fa82f on 48 detected-planet hybrid rows:** median Δp −0.001, and 0 rows cross τ 0.489.
+- **Not measured here:** undetected planets and FPs, which make up most of fe3fa82f's training
+  rows.
+
+**Rule, from 2026-11-29.** Every training and scoring feature is computed by **one path, 06's**:
+- raw curve → 06 cleaning → `06.compute_all_features` with per-star R★/M★ →
+  `variability_for_raw` with 06's period, T0 and duration.
+- No training row may combine columns from different TLS runs or stellar-parameter settings.
+- **The planned full reprocess must rebuild every training row this way.** It must not patch
+  columns into existing rows.
+
+**Files** (gitignored): `data/cleaning_v2_validation/skew/` (`results/REPORT.md`,
+`results/skew_report.txt`).
+
+---
+
 **DEPLOYED 2026-08-05 (HISTORICAL): the number of record was then 0.9208.**
 `models/best_model.joblib` (HistGradientBoosting + sigmoid calibration, **26
 features**, md5 `0c996a41a76cc765895d3013830a536b`) replaced the long-standing
