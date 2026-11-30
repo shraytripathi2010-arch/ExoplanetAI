@@ -16,10 +16,12 @@ Three responsibilities, matching the three-step request:
   3. maybe_trigger_retrain() -- once enough new rows have accumulated,
      retrains via 05_train_models.py's own model-building code, compares
      to the current production model via the same paired-bootstrap CI
-     standard used throughout this project, and ONLY promotes if it wins
-     by more than noise. Every attempt (promoted or not) is logged.
+     standard used throughout this project. Every attempt is logged.
 
-Never auto-replaces best_model.joblib outside of this explicit gate.
+ALERT-ONLY since 2026-11-29 (decision D1): a challenger that clears the bar is
+saved to models/challengers/<timestamp>/ and queued in
+docs/approvals_pending.md. This module NEVER replaces best_model.joblib; the
+user promotes through tools/approve.py, and the file carries chflags uchg.
 """
 import os
 import sys
@@ -53,6 +55,11 @@ MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
 MODEL_VERSIONS_DIR = os.path.join(MODELS_DIR, "versions")
 PRODUCTION_MODEL_PATH = os.path.join(MODELS_DIR, "best_model.joblib")
 PRODUCTION_METADATA_PATH = os.path.join(MODELS_DIR, "best_model_metadata.json")
+# ALERT-ONLY PROMOTION (decision D1, 2026-11-29; docs/agent_system/decisions.md). A challenger that clears the bar
+# is saved here and queued in docs/approvals_pending.md; production is replaced only by the user, through
+# tools/approve.py (backup, unlock, install, relock). models/best_model.joblib carries chflags uchg.
+CHALLENGERS_DIR = os.path.join(MODELS_DIR, "challengers")
+TOOLS_DIR = os.path.join(PROJECT_ROOT, "tools")
 
 os.makedirs(RETRAIN_RAW_DIR, exist_ok=True)
 os.makedirs(MODEL_VERSIONS_DIR, exist_ok=True)
@@ -603,19 +610,17 @@ def maybe_trigger_retrain(threshold=RETRAIN_THRESHOLD, dry_run=False):
 
     version_id = None
     model_path = None
-    if promoted:
-        import joblib
-        timestamp = db.now_iso().replace(":", "").replace(" ", "_").replace("-", "")
-        model_path = os.path.join(MODEL_VERSIONS_DIR, f"model_{timestamp}.joblib")
-        joblib.dump(hgb_pipeline, model_path)
-        shutil.copy(model_path, PRODUCTION_MODEL_PATH)
-        new_metadata = {
-            "model_name": "HistGradientBoosting_continuous_retrain",
-            "feature_columns": m05.FEATURE_COLUMNS, "test_roc_auc": float(new_auc),
-            "random_seed": m05.RANDOM_SEED, "training_rows": len(X_train), "test_rows": len(X_test),
-        }
-        with open(PRODUCTION_METADATA_PATH, "w") as f:
-            json.dump(new_metadata, f, indent=2)
+    cleared_bar = promoted
+    challenger = None
+    if cleared_bar:
+        # D1: alert-only. Save the challenger and queue it; never touch production here.
+        challenger = _save_challenger_and_queue(hgb_pipeline, new_auc, production_auc, ci_lo, ci_hi, reasoning,
+                                                len(X_train), len(X_test), n_new, len(df))
+        model_path = os.path.join(challenger["dir"], "model.joblib")
+        reasoning = (f"[ALERT-ONLY: cleared the bar; saved to {os.path.relpath(challenger['dir'], PROJECT_ROOT)}; "
+                     f"queued {challenger['queue_id']} for approval; production unchanged] "
+                     + reasoning.replace("Promoted: CI entirely above zero.", "Cleared the bar: CI entirely above zero (not promoted)."))
+        promoted = False
 
     version_id = db.add_model_version(
         model_path or "(not promoted -- no file saved)", len(X_train),
@@ -630,8 +635,41 @@ def maybe_trigger_retrain(threshold=RETRAIN_THRESHOLD, dry_run=False):
         growth_pct_positive=growth_pos, growth_pct_negative=growth_neg,
     )
     print(f"maybe_trigger_retrain: attempt #{attempt_id} logged. {reasoning}")
-    return {"attempt_id": attempt_id, "promoted": promoted, "reasoning": reasoning,
-            "cnn_reevaluation_flag": cnn_flag}
+    return {"attempt_id": attempt_id, "promoted": promoted, "cleared_bar": cleared_bar,
+            "challenger": challenger, "reasoning": reasoning, "cnn_reevaluation_flag": cnn_flag}
+
+
+def _save_challenger_and_queue(model, new_auc, production_auc, ci_lo, ci_hi, reasoning, n_train, n_test, n_new, n_rows):
+    """D1: write the challenger to models/challengers/<timestamp>/ (model, metadata in production's format,
+    evaluation) and append a promote-challenger entry to docs/approvals_pending.md. Production is not touched."""
+    import hashlib
+    import joblib
+    sys.path.insert(0, TOOLS_DIR)
+    import approvals_queue
+    timestamp = db.now_iso().replace(":", "").replace(" ", "_").replace("-", "")
+    d = os.path.join(CHALLENGERS_DIR, timestamp)
+    os.makedirs(d, exist_ok=False)
+    mpath = os.path.join(d, "model.joblib")
+    joblib.dump(model, mpath)
+    meta = {"model_name": "HistGradientBoosting_continuous_retrain", "feature_columns": m05.FEATURE_COLUMNS,
+            "test_roc_auc": float(new_auc), "random_seed": m05.RANDOM_SEED, "training_rows": n_train, "test_rows": n_test}
+    with open(os.path.join(d, "metadata.json"), "w") as f:
+        json.dump(meta, f, indent=2)
+    md5 = lambda p: hashlib.md5(open(p, "rb").read()).hexdigest()
+    evaluation = {"created": db.now_iso(), "test_roc_auc": float(new_auc), "production_roc_auc": production_auc,
+                  "bootstrap_ci": [ci_lo, ci_hi], "n_new_examples": n_new, "training_csv_rows": n_rows,
+                  "training_csv_md5": md5(TRAINING_CSV), "production_model_md5": md5(PRODUCTION_MODEL_PATH),
+                  "model_md5": md5(mpath), "reasoning": reasoning}
+    with open(os.path.join(d, "evaluation.json"), "w") as f:
+        json.dump(evaluation, f, indent=2)
+    qid = approvals_queue.append(
+        rule="promotion", action=f"promote retrain challenger {timestamp} (AUC {new_auc:.4f} vs production "
+                                 f"{production_auc if production_auc is None else round(production_auc, 4)})",
+        requested_by="service retrain tick (alert-only, D1)", cwd=PROJECT_ROOT, kind="promote-challenger",
+        details=[f"challenger_dir: {d}", f"model_md5: {evaluation['model_md5']}",
+                 f"bootstrap_ci: [{ci_lo}, {ci_hi}]", "bar used by the tick: ci_lo > 0 (the register's MDE bar is stricter)"],
+        root=approvals_queue.control_root(PROJECT_ROOT))
+    return {"dir": d, "queue_id": qid, "model_md5": evaluation["model_md5"]}
 
 
 # BUG AVOIDED (found live, not guessed): the very first live run of
