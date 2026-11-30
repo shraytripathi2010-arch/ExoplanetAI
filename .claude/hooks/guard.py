@@ -139,7 +139,7 @@ def py_shell_outs(code):
     if not SHELL_OUT.search(code):
         return None
     flat = re.sub(r"['\"]\s*,\s*['\"]", " ", code)
-    if re.search(r"\bgit\b[^\n]{0,80}\bpush\b", flat):
+    if re.search(r"\bgit\b[^\n]{0,300}\bpush\b", flat):
         if re.search(r"--force|\s-f\b|\+", flat):
             return "force-push", "force-push from Python"
         return "push", "git push from Python"
@@ -147,7 +147,7 @@ def py_shell_outs(code):
         return "restart", "a service restart from Python"
     if re.search(r"\bchflags\b", flat):
         return "promotion", "chflags from Python"
-    if re.search(r"\bgit\b[^\n]{0,80}\b(merge|rebase|reset|update-ref|cherry-pick|pull)\b", flat):
+    if re.search(r"\bgit\b[^\n]{0,300}\b(merge|rebase|reset|update-ref|cherry-pick|pull)\b", flat):
         return "merge-into-main", "history-moving git command from Python (run git directly so it can be checked)"
     if re.search(r"\brm\s+-|\bgit\b[^\n]{0,40}\b(clean|rm|worktree\s+remove|branch\s+-[dD])\b", flat):
         return "delete", "a deleting shell command from Python (run it directly so its targets can be checked)"
@@ -258,6 +258,20 @@ def redirect_targets(seg):
     return out
 
 
+def is_destructive(seg):
+    prog, args = program(seg)
+    if prog in DELETE_PROGS or (prog == "xargs" and any(os.path.basename(a) in DELETE_PROGS for a in args)) or \
+            (prog == "find" and ("-delete" in args or any(os.path.basename(a) in DELETE_PROGS for a in args))):
+        return True
+    if prog != "git":
+        return False
+    _, sub, rest = git_parse(args)
+    return sub in DESTRUCTIVE_GIT or (sub == "commit" and "--amend" in rest) or \
+        (sub == "branch" and any(r in ("-d", "-D", "--delete") for r in rest)) or \
+        (sub == "worktree" and rest[:1] in (["remove"], ["prune"])) or (sub == "stash" and rest[:1] in (["drop"], ["clear"])) or \
+        (sub == "checkout" and "--" in rest)
+
+
 def check_bash(cmd, cwd, depth=0):
     if depth > 3:
         raise Block("unparseable", "nested shell commands more than 3 deep", queue=False)
@@ -269,6 +283,9 @@ def check_bash(cmd, cwd, depth=0):
             raise Block("unparseable", "the guard could not parse this command and it touches a guarded operation; simplify it", queue=False)
         return
     segs, chain = segments(toks)
+    if chain >= 1 and len(segs) > 1 and any(is_destructive(seg) for seg in segs):
+        raise Block("chained-destructive", "a destructive or history-rewriting step is chained with other steps; run each step "
+                    "on its own and check its result first", queue=False)
     destructive_steps = []
     py_code = "\n".join(bodies)
     for seg in segs:
@@ -285,7 +302,7 @@ def check_bash(cmd, cwd, depth=0):
         if prog == "launchctl":
             raise Block("restart", "launchctl changes services; restarts go through the approvals queue", action=text)
         if prog in ("kill", "pkill", "killall"):
-            svc = set(git_free_pgrep("web/app.py"))
+            svc = set(service_pids())
             if re.search(r"app\.py|gunicorn|flask|exoplanetai|com\.exoplanetai", text) or svc & set(a for a in args if a.isdigit()):
                 raise Block("restart", "this signals the live service", action=text)
         if PY.match(prog) and any(re.search(r"(^|/)web/app\.py$", a) for a in args) or (prog == "flask" and "run" in args):
@@ -341,7 +358,8 @@ def check_bash(cmd, cwd, depth=0):
                 raise Block("merge-into-main", "moving main is done by the user", action=text)
             rewrites = sub in ("rebase", "filter-branch", "filter-repo") or (sub == "commit" and "--amend" in rest) or \
                 (sub == "reset" and any(not r.startswith("-") for r in rest) and "--" not in rest)
-            if rewrites and git(gdir, "branch", "-r", "--contains", "HEAD").strip():
+            pushed = branch and git(gdir, "for-each-ref", "--format=%(refname)", f"refs/remotes/*/{branch}").strip()
+            if rewrites and (pushed or branch == "main"):
                 raise Block("rewrite-pushed", "this rewrites history that is already pushed", queue=False)
             if sub in DESTRUCTIVE_GIT or (sub == "commit" and "--amend" in rest) or (sub == "branch" and any(r in ("-d", "-D", "--delete") for r in rest)) \
                     or (sub == "worktree" and rest[:1] and rest[0] in ("remove", "prune")) or (sub == "stash" and rest[:1] and rest[0] in ("drop", "clear")) \
@@ -427,22 +445,24 @@ def check_bash(cmd, cwd, depth=0):
             if why:
                 raise Block("guard-files" if "guardrail" in why or "approvals" in why else "promotion", why, queue="guardrail" not in why and "approvals" not in why, action=text)
             w = py_writes_protected(code)
-            if w or (has(" ".join(args), PROTECTED_NAMES) and WRITE_MARK.search(code)):
+            inline = args[args.index("-c") + 1] if "-c" in args and args.index("-c") + 1 < len(args) else None
+            argv_rest = " ".join(a for a in args if a != inline)
+            script_writes = scripts and any(WRITE_MARK.search(l) and "mode=ro" not in l and "immutable=1" not in l for l in code.splitlines())
+            if w or (has(argv_rest, PROTECTED_NAMES) and script_writes):
                 raise Block("protected-write", f"Python writes a protected file: {w or 'a protected path is passed to a script that writes files'}", action=text)
             if "-c" in args or "-" in args or not scripts:
                 d = py_deletes_outside_scratch(code)
                 if d:
                     raise Block("delete", f"inline Python {d}", action=text)
-    if chain >= 1 and destructive_steps and len(segs) > 1:
-        raise Block("chained-destructive", "a destructive or history-rewriting step is chained with other steps; run each step "
-                    "on its own and check its result first", queue=False)
 
 
-def git_free_pgrep(pattern):
+def service_pids():
+    """PIDs of the live web app (launchd runs it as `Python -u app.py` from web/)."""
     try:
-        return subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True, timeout=5).stdout.split()
+        out = subprocess.run(["pgrep", "-fl", "app.py"], capture_output=True, text=True, timeout=5).stdout
     except Exception:
         return []
+    return [l.split()[0] for l in out.splitlines() if re.search(r"(^|[ /])app\.py(\s|$)", l.split(None, 1)[1] if " " in l else "")]
 
 
 # ---------------------------------------------------------------- file tools
