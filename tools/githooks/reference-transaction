@@ -1,0 +1,12 @@
+#!/bin/sh
+# Agent sessions (EXOPLANET_AGENT=1) may not move refs/heads/main: no merge, reset, fast-forward or commit onto main.
+# Humans are unaffected. Called by git with the state as $1 and "<old> <new> <ref>" lines on stdin.
+[ "${EXOPLANET_AGENT:-0}" = "1" ] || exit 0
+[ "$1" = "prepared" ] || exit 0
+while read -r old new ref; do
+  if [ "$ref" = "refs/heads/main" ]; then
+    echo "reference-transaction: agent sessions may not update refs/heads/main" >&2
+    exit 1
+  fi
+done
+exit 0

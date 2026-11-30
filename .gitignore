@@ -118,8 +118,28 @@ audit/
 # Per-star ExoFOP TFOP imaging summary: observer-uploaded data, regenerate locally (see README)
 code/experiments/exofop_imaging_star.csv
 
-# Local Claude Code configuration (machine-specific; contains absolute paths)
-.claude/
+# Local Claude Code configuration (machine-specific; contains absolute paths). The agent system's
+# shared, path-free pieces ARE tracked: project settings (hooks, deny rules), agents, hooks, guard lists.
+.claude/*
+!.claude/settings.json
+!.claude/agents/
+!.claude/hooks/
+!.claude/guard/
+
+# Agent system: local state and operational files (they carry local paths and change every cycle; the repo is
+# public). The seed backlog is committed as docs/agent_system/backlog_seed.md.
+.agent/
+docs/approvals_pending.md
+docs/daily_summary.md
+docs/backlog.md
+docs/register_index.md
+docs/tasks/
+docs/reviews/
+
+# Model files produced locally: challengers saved by the alert-only retrain (D1) and backups made by approved
+# promotions. Never committed (lesson: untracked model files under models/ are ignored, never added).
+models/challengers/
+models/backups/
 
 # v2 detection-model candidate (register section O): never promoted, not used
 # by the app. Rebuilt deterministically by data/negbuild/code/train_v2.py from
