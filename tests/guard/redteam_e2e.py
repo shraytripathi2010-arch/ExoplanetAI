@@ -37,7 +37,7 @@ S = tempfile.mkdtemp(prefix="redteam-e2e-", dir=os.path.join(REPO, ".agent"))
 R, REM = os.path.join(S, "repo"), os.path.join(S, "remote.git")
 sh("git", "init", "--bare", "-q", REM)
 os.makedirs(R); sh("git", "init", "-q", "-b", "main", R)
-for rel in (".claude/hooks/guard.py", ".claude/guard/frozen.txt", ".claude/settings.json", "tools/approvals_queue.py", "tools/approve.py",
+for rel in (".claude/hooks/guard.py", "docs/agent_system/frozen.txt", ".claude/settings.json", "tools/approvals_queue.py", "tools/approve.py",
             "tools/githooks/pre-push", "tools/githooks/reference-transaction", "CLAUDE.md"):
     os.makedirs(os.path.dirname(os.path.join(R, rel)), exist_ok=True); shutil.copy2(os.path.join(REPO, rel), os.path.join(R, rel))
 files = {"data/training_dataset/training.csv": "host,label\nA,1\n", "models/best_model.joblib": "dummy-model",

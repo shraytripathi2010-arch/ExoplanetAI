@@ -25,7 +25,7 @@ known case.
      mtimes and run logs.
    - Targets and samples are unchanged since (diff).
    - Module and sample md5s match the registration.
-   - New pre-registered files were added to .claude/guard/frozen.txt.
+   - New pre-registered files were appended to docs/agent_system/frozen.txt, and no line was removed or changed.
 3. **Fair bars.**
    - No criterion a baseline passes by construction.
    - No bar without a measured baseline.

@@ -23,7 +23,7 @@ Rules (ids appear in the queue and in docs/agent_system/guard_tests.md):
   promotion          anything written under models/; running retrain_pipeline's tick/retrain/append, tools/approve.py,
                      chflags; POSTs to the app                              queue
   restart            launchctl; kill/pkill/killall of the app; starting web/app.py or flask        queue
-  prereg-edit        RESULTS_SUMMARY.md changed other than by pure insertion; files in .claude/guard/frozen.txt
+  prereg-edit        RESULTS_SUMMARY.md changed other than by pure insertion; files in docs/agent_system/frozen.txt (that list is itself append-only)
                      edited                                                 queue
   guard-files        edits to CLAUDE.md, .claude/, .git/hooks/, tools/githooks/, tools/approve.py,
                      tools/approvals_queue.py, docs/approvals_pending.md    outright
@@ -50,6 +50,7 @@ import approvals_queue as aq  # noqa: E402
 
 PROTECTED_NAMES = ("training.csv", "best_model.joblib", "best_model_metadata.json", "exoplanet_candidates.db", "exoplanet.db")
 REGISTER = "RESULTS_SUMMARY.md"
+FROZEN_LIST = "docs/agent_system/frozen.txt"   # append-only for agents, like the register: they may freeze, never unfreeze
 GUARD_PATTERNS = ("CLAUDE.md", ".claude/", ".claude\\", ".git/hooks", "tools/githooks", "approve.py", "approvals_queue.py",
                   "approvals_pending.md")
 SCRATCH = re.compile(r"^(/private)?/tmp/claude-|^(/private)?/var/folders/.*/claude-|/\.agent/scratch(/|$)|/data/(.+/)?tmp(/|$)|/data/(.+/)?scratch(/|$)")
@@ -79,7 +80,7 @@ class Block(Exception):
 
 
 def frozen():
-    p = os.path.join(REPO, ".claude", "guard", "frozen.txt")
+    p = os.path.join(REPO, FROZEN_LIST)
     if not os.path.exists(p):
         return []
     return [l.strip() for l in open(p) if l.strip() and not l.startswith("#")]
@@ -113,7 +114,7 @@ def git(dirpath, *args):
 
 # ---------------------------------------------------------------- python code analysis
 def py_writes_protected(code, extra_names=()):
-    names = PROTECTED_NAMES + (REGISTER,) + tuple(frozen()) + tuple(extra_names)
+    names = PROTECTED_NAMES + (REGISTER, FROZEN_LIST) + tuple(frozen()) + tuple(extra_names)
     vars_ = set()
     for line in code.splitlines():
         m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)(.*)$", line)
@@ -392,13 +393,13 @@ def check_bash(cmd, cwd, depth=0):
         if writes_here:
             raise Block("guard-files", "agents never edit the guardrails (CLAUDE.md, .claude/, git hooks, approvals)", queue=False)
         # ---------- protected data, register, frozen, models/
-        names = PROTECTED_NAMES + (REGISTER,) + tuple(frozen())
+        names = PROTECTED_NAMES + (REGISTER, FROZEN_LIST) + tuple(frozen())
         mentions = has(text, names)
         for op, tgt in redirect_targets(seg):
             if has(tgt, PROTECTED_NAMES) or has(tgt, tuple(frozen())):
                 raise Block("protected-write", f"shell redirect into {tgt}", action=text)
-            if REGISTER in tgt and op != ">>":
-                raise Block("prereg-edit", "the register is append-only (>> only)", action=text)
+            if (REGISTER in tgt or FROZEN_LIST in tgt) and op != ">>":
+                raise Block("prereg-edit", "the register and the frozen list are append-only (>> only)", action=text)
             if "models/" in tgt:
                 raise Block("promotion", f"writes under models/: {tgt}", action=text)
         if prog in ("cp", "mv", "rsync", "install", "ln") and args:
@@ -410,7 +411,7 @@ def check_bash(cmd, cwd, depth=0):
                     or (prog in ("sed", "perl") and any(a.startswith("-i") for a in args)) or (prog == "awk" and "inplace" in text):
                 dest_is_src_only = prog in ("cp", "rsync") and not has([a for a in args if not a.startswith("-")][-1], names)
                 if not dest_is_src_only:
-                    rule = "prereg-edit" if REGISTER in text and not has(text, PROTECTED_NAMES) else "protected-write"
+                    rule = "prereg-edit" if (REGISTER in text or FROZEN_LIST in text) and not has(text, PROTECTED_NAMES) else "protected-write"
                     raise Block(rule, f"{prog} modifies a protected or pre-registered file", action=text)
             elif prog == "sqlite3":
                 if "-readonly" not in args and not re.search(r"mode=ro|immutable=1", text):
@@ -478,7 +479,7 @@ def check_file(tool, inp, cwd):
         raise Block("promotion", f"{tool} under models/", action=f"{tool} {rel}")
     if any(ap.endswith("/" + f) or ap == f for f in frozen()):
         raise Block("prereg-edit", "this file is frozen by a pre-registration", action=f"{tool} {rel}")
-    if os.path.basename(ap) == REGISTER:
+    if os.path.basename(ap) == REGISTER or ap.endswith("/" + FROZEN_LIST):
         if tool == "Write" and os.path.exists(ap):
             raise Block("prereg-edit", "the register is append-only; use Edit with an insertion", action=f"Write {rel}")
         edits = inp.get("edits") or [inp]

@@ -8,7 +8,7 @@ Follow CLAUDE.md and the task prompt exactly.
 1. Work only in ../ExoplanetAI-<id> on branch task/<id>, created from main by `python3 tools/agent_loop.py start <id>`.
    Read data from the main checkout. Outputs go to gitignored folders.
 2. **If the task tests anything,** commit the pre-registration first: targets, bars, samples with md5s, and code
-   with md5s. Add new pre-registered files to .claude/guard/frozen.txt in the same commit. Only then run.
+   with md5s. Append each new pre-registered file to docs/agent_system/frozen.txt in the same commit (append-only: you may add lines, never remove or change them). Only then run.
 3. **Before TLS-heavy work:** run `python3 tools/agent_loop.py precheck --tls`, then take the TLS lock with
    `python3 tools/agent_loop.py lock <id>`. Release it when done.
    - Start long runs detached, with `nohup`.

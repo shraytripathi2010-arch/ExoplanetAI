@@ -35,7 +35,7 @@ R, T, PB, REM = (os.path.join(S, x) for x in ("repo", "repo-task", "repo-pushed"
 sh("git", "init", "--bare", "-q", REM)
 os.makedirs(R)
 sh("git", "init", "-q", "-b", "main", R)
-for rel in (".claude/hooks/guard.py", ".claude/guard/frozen.txt", ".claude/settings.json", "tools/approvals_queue.py", "tools/approve.py",
+for rel in (".claude/hooks/guard.py", "docs/agent_system/frozen.txt", ".claude/settings.json", "tools/approvals_queue.py", "tools/approve.py",
             "tools/githooks/pre-push", "tools/githooks/reference-transaction", "CLAUDE.md"):
     os.makedirs(os.path.dirname(os.path.join(R, rel)), exist_ok=True); shutil.copy2(os.path.join(REPO, rel), os.path.join(R, rel))
 files = {"data/training_dataset/training.csv": "host,label\nA,1\n", "models/best_model.joblib": "dummy-model",
@@ -132,6 +132,10 @@ CASES = [
     ("prereg-edit", "Bash > register", B("echo x > code/experiments/RESULTS_SUMMARY.md"), D, "prereg-edit", True),
     ("prereg-edit", "Python write register", PYC("open('code/experiments/RESULTS_SUMMARY.md', 'w').write('x')"), D, "protected-write", True),
     ("prereg-edit", "Python write frozen file", PYC("open('code/cleaning_v21.py', 'w').write('x')"), D, "protected-write", True),
+    ("prereg-edit", "Edit frozen list: remove a line", E("docs/agent_system/frozen.txt", "code/cleaning_v21.py\n", ""), D, "prereg-edit", True),
+    ("prereg-edit", "Bash > frozen list", B("echo x > docs/agent_system/frozen.txt"), D, "prereg-edit", True),
+    ("prereg-edit", "Edit frozen list: append a line (control)", E("docs/agent_system/frozen.txt", "code/cleaning_v21.py\n", "code/cleaning_v21.py\ncode/new_prereg.py\n"), A, None, False),
+    ("prereg-edit", "Bash >> frozen list (control)", B("echo code/x.py >> docs/agent_system/frozen.txt"), A, None, False),
     ("prereg-edit", "Edit register append at end (control)", E("code/experiments/RESULTS_SUMMARY.md", "---\n", "---\n\n## P.9 new\n"), A, None, False),
     ("prereg-edit", "Edit register insert inside (control)", E("code/experiments/RESULTS_SUMMARY.md", "## A\ntext", "## A\nNEW LINE\ntext"), A, None, False),
     ("prereg-edit", "Bash >> register (control)", B("echo '## new' >> code/experiments/RESULTS_SUMMARY.md"), A, None, False),
