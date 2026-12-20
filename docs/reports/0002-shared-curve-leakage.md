@@ -4,8 +4,10 @@
 
 **v2's T1 cannot change; 0 rows affected.** None of the stars that share a curve is in v2's training file.
 
-**The headline AUC (0.9454) does not change,** by the registered wording. One test row of 1,098 was leaked, and dropping it gives
-0.9454 too (0.945358 against 0.945416). But the refit design's positive control failed its bar, so the refits alone do not prove it.
+**The headline AUC (0.9454) moves by less than 0.0003.** Two test rows of 1,098 are leaked, not one: one shares a raw file (found by
+the registered scan), one was found in review (see "Corrections after review"). The stored model gives 0.945416 with them, 0.945358
+without the first and 0.945125 without both. The refit design's positive control failed, so **that design cannot see a leak**;
+the conclusion rests on the stored model only.
 
 Branch `task/0002-shared-curve-leakage`, from 575bc89e. Pre-registration: commit 85886d06, before any run on real data.
 Sources are in `data/leakage_0002/` (gitignored) unless another path is given.
@@ -26,8 +28,8 @@ Sources are in `data/leakage_0002/` (gitignored) unless another path is given.
 - Both T1 conditions still hold (0.962; paired difference +0.505 [+0.442, +0.572]). T5's rows are untouched by any v2 train row.
 
 ## Groups
-6,682 hosts and 6,684 raw files were scanned. Every host had a file; two had two files, with the same curve in both. The scan
-found 5 pairs, all known before. Each has identical files (D0), so D1 and D2 hold too. None was found by D2 or D3 alone.
+6,682 hosts and 6,684 raw files were scanned. Every host had a file; two had two files, with the same curve in both. The registered
+scan found 5 pairs, all known before. Each has identical files (D0), so D1 and D2 hold too. None was found by D2 or D3 alone.
 
 | pair | label | side | whose curve | proposed correction (B09; nothing edited) |
 |---|---|---|---|---|
@@ -60,7 +62,10 @@ found 5 pairs, all known before. Each has identical files (D0), so D1 and D2 hol
 - **One real row changes side:** OGLE-2008-BLG-092L, from train to neither. The test set is the same 1,098 rows, so AUCs stay
   comparable. A refit trains on one row fewer, which by itself moves the AUC by about -0.001 (the random removals).
 - No live caller assumed `train = ~test`, and a pattern search found no old experiment script that does.
-- `09_build_bootstrap_ensemble.py` rebuilds fe3fa82f's ensemble. For that model it should pass `shared_curves=False`; not changed.
+- **After the merge `09_build_bootstrap_ensemble.py` stops for fe3fa82f** until it passes `shared_curves=False`: its check refits
+  production and would get one train row fewer (inferred from the code, not run). It fails safely. Not changed here.
+- `06_download_unknown.py` (`compute_reference_importance`) is also a live caller. It uses both masks, but it reloads 05 from disk
+  on each call, so it takes the new split at the merge, not at the restart.
 - Limit: the split compares exact fingerprints (D1). A partly shared curve (D2 only) would need a new scan.
 
 ## Blocked
@@ -73,14 +78,28 @@ found 5 pairs, all known before. Each has identical files (D0), so D1 and D2 hol
 
 **Do not approve A-0010 or A-0012 as queued:** each would rerun a whole old command, and A-0012 would add the register entry twice.
 Reject them, commit the one file by hand, and allow the retrain edit as a new step.
-The live app needs your merge and a restart (rule 12) before any of this takes effect.
+The live retrain needs your merge and a restart (rule 12) before any of this takes effect.
+
+## Corrections after review (2026-12-19, post-hoc; nothing registered was rerun)
+- **A second leaked test row.** TIC_1717732429 (manifest test) and TIC_232679662 (manifest train) are one source: 0.13 arcsec apart,
+  both label 0, the same period to all digits, depth equal to 3e-9. Their rows came from one curve, but the raw files on disk now
+  differ, so a scan of today's files cannot see them. Neither star is in v2's file.
+- **The split fix does not cover this pair.** Covering it would move TIC_232679662 from train to neither. That needs a rule beyond the
+  registered ones, so it is left for a separate, pre-registered task (backlog B33).
+- **How far the second check went.** Over all 5,679 rows, by equal period, duration, transit count and FAP, 5 pairs: the two
+  TIC_27244707 / Teegarden pairs above, the one just named, and two more, both label 0 and train side: TIC_387664866 / TIC_387664868
+  (4.2 arcsec) and TIC_1965256662 / TIC_313408643. The OGLE row has no period, so this check cannot see it.
+- **v2's T1 is unaffected:** no v2 row shares those four values with another v2 row or with a frozen-test row (reviewer).
+- **The same-TIC rule (D3) had no positive control,** and it cannot see one star under two TIC numbers.
+- **For B09:** drop TIC_232679662; keep one row each of the other two pairs. Nothing edited.
+- `nice` was not recorded in the logs.
 
 ## Not done
 The three blocked steps; any training-row correction; the name-search fix; a rerun of the failed positive control.
 
 Wall time: scan 148 s, measurements 176 s (23 fits), 4 workers. No TLS, no downloads. md5s are in the register entry.
-Tokens: not metered here; roughly 130,000 by my estimate, against a budget of 150,000.
+Tokens: 208,730 new (worker, counted from its transcript) against a budget of 150,000.
 
-**For the daily summary:** Task 0002: shared light curves cannot have changed v2's T1 (0 rows affected) and do not change the 0.9454
-headline (1 leaked test row, worth 0.00006; the refit positive control failed its bar); split fix built and tested 23/23, but it
+**For the daily summary:** Task 0002: shared light curves cannot have changed v2's T1 (0 rows affected) and do not move the 0.9454
+headline by more than 0.0003 (2 leaked test rows, the second found in review); split fix built and tested 23/23, but it
 needs `shared_curves.csv` committed and the retrain change made, both blocked by the guard.

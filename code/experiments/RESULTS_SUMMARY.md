@@ -20738,3 +20738,17 @@ pairs of different stars in one sector share 0.000 of their cadences.
 **Left undone:** the guard blocked three steps. The live retrain module does not yet fingerprint newly appended rows (A-0010);
 `tests/test_retrain_alert_only.py` was not run (A-0011); `shared_curves.csv` is not committed (A-0012), and without it the split
 warns and behaves as before. No training row was corrected (B09). `01_download_known.py` is unchanged.
+
+**Correction after review (2026-12-19; post-hoc, nothing registered was rerun).** The scan above compares today's raw files, so it
+cannot see a row whose raw file was replaced after the row was built.
+- **A second frozen-test row is leaked:** TIC_1717732429 (manifest test) / TIC_232679662 (manifest train). They are 0.13 arcsec
+  apart, both label 0, with the same period to all digits and depth equal to 3e-9. The raw files on disk now differ.
+- **Headline, stored fe3fa82f:** 0.945416 with both leaked rows (1,098), 0.945358 without the OGLE row, 0.945183 without the TIC
+  row, **0.945125 without both** (1,096). The headline of record stays 0.9454155993948381.
+- **The refit design cannot see a leak** (its positive control failed, as registered). The statement about the headline rests on the
+  stored-model numbers only.
+- **v2's T1 is unaffected:** neither star is in v2's file, and no v2 row shares period, duration, transit count and FAP with another
+  v2 row or a frozen-test row.
+- Two more pairs share those four values, both label 0 on the train side: TIC_387664866 / TIC_387664868 and TIC_1965256662 /
+  TIC_313408643. Their cause was not traced.
+- **`split_by_host` does not cover any pair found this way.** Left for a separate pre-registered task (backlog B33).
