@@ -20693,3 +20693,48 @@ list ef67dbfc, deletion log 605e7b3c, header extract 1554f486, split.csv d188e53
 - **Whose curve the WASP-94 files hold: WASP-94 A's.** Two identical files do not show this on their own. The cleanup's
   delete list does: it had verified `WASP-94_A.csv` against TIC 92352620's own FITS (s1, 18,181 of 18,181 good cadences).
   `WASP-94_B.csv` is byte-identical to it, so it holds A's light curve, not B's.
+
+---
+
+## Shared raw light curves across the train/test split (backlog B28, task 0002) -- added 2026-12-19
+
+**Pre-registration:** `docs/prereg/0002-shared-curve-leakage.md`, commit 85886d06, before any run on real data. Outputs in
+`data/leakage_0002/` (gitignored). **O.2's T1 stays as registered**; this section adds to it and replaces nothing.
+
+**Scan.** 6,682 hosts (the 5,679 training rows at 575bc89e, md5 3ab29ade; the rest from v2's training file, md5 78ddd39d), 6,684
+raw files, 148 s on 4 workers. All controls passed: 5/5 known pairs under D0; the synthetic copy under D2 and not D0 or D1; 20
+pairs of different stars in one sector share 0.000 of their cadences.
+- **5 groups, all pairs, all already known.** Each holds under D0, D1 and D2. No pair under D2 or D3 alone.
+- 4 pairs are wholly on the train side. One straddles: OGLE-2005-BLG-071L (manifest test) / OGLE-2008-BLG-092L (manifest train).
+- **Missed by the registered rules:** `Teegarden's_Star.csv` has no `time` column, so it has no fingerprint. Post-hoc, it equals
+  `Teegardens_Star.csv` on all 16,276 cadences (flux, SAP flux, time correction, centroid column). Both rows are manifest train.
+- D3 cannot place 352 of the 5,679 hosts: they have no stored TIC.
+
+**v2's T1: cannot change; 0 rows affected.** No group member is in v2's training file. Both reproductions give
+0.9618722435623844. M1 removed 0 rows, so there was no refit. M2 dropped 0 rows: 0.9619 against 0.4570, paired difference +0.5052
+[+0.4422, +0.5721]. Both T1 conditions still hold.
+
+**fe3fa82f's headline** (cc8182c4 rows, 4,390 train / 1,098 test; reproduced at 0.9454155993948381, and the same on the pinned rows):
+
+| measure | value |
+|---|---|
+| refit control / refit without OGLE-2008-BLG-092L | 0.946849 / 0.945525 |
+| delta, paired 95% CI | -0.00132, [-0.00322, +0.00044] |
+| 20 random one-row removals | -0.00252 to -0.00013 (mean -0.00122, sd 0.00061) |
+| stored model without the leaked test row | 0.945358 (with it: 0.945416) |
+
+- By the registered wording, **the leak does not change the headline AUC**: the CI includes 0 and delta is inside the controls.
+- **The positive control FAILED its registered bar.** 50 test rows (7 label 0, 43 label 1) added to training raised their AUC from
+  0.950 to 1.000, but the paired CI is [0.000, +0.150] and the bar was a lower bound above 0. So the refit design is not shown to
+  be able to see a leak. It was not rerun. The last table row needs no refit: the leaked row is worth 0.00006.
+
+**Split fix** (`split_by_host`; `shared_curves.csv` beside the manifest, md5 7a248649; `tests/test_shared_curve_split.py`, 23/23).
+- One real row changes side: OGLE-2008-BLG-092L, train to neither. The test set and `frozen_test_mask` (1,098 rows) are unchanged.
+- `split_by_host(df, shared_curves=False)` equals 575bc89e's split on all 5,679 rows. Use it to rerun a registered result.
+
+**md5:** `code/shared_curves.py` 494af1ee; `detect.py` d4d281d8; `measure.py` 9150b45b; `code/05_train_models.py` 194d07bd before and
+6ef31e46 after; `groups.json` 16e27d5a; `measure.json` 187df040. measure.py ran 176 s on 4 workers (23 fits); sklearn 1.9.0.
+
+**Left undone:** the guard blocked three steps. The live retrain module does not yet fingerprint newly appended rows (A-0010);
+`tests/test_retrain_alert_only.py` was not run (A-0011); `shared_curves.csv` is not committed (A-0012), and without it the split
+warns and behaves as before. No training row was corrected (B09). `01_download_known.py` is unchanged.
