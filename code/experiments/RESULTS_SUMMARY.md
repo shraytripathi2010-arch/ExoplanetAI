@@ -20610,3 +20610,77 @@ generic message. The status endpoints return genuine job state
 validation probe was rejected at the 400 boundary before any write, and the
 scheduler config is unmodified. All 7 endpoints re-verified HTTP 200 after the
 final change.
+
+---
+
+## P.7 cache-reader reference after the 2026-11-29 cache cleanup -- added 2026-12-19
+
+Task 0001-cache-reader-ref (backlog B04). P.5's unit test (i) compared 12 cached FITS with their raw CSVs, and P.7's
+draft reuses it. The 2026-11-29 cleanup deleted all 12 FITS. This entry records what is left to test against.
+- **Pre-registration:** `docs/cache_reader_ref_prereg.md`, committed 2026-11-29 20:54:37 (9efed109), before any FITS
+  was opened.
+- **Runs:** the inventory and the reader check ran on 2026-11-29. The work then stopped, and was finished on 2026-12-19
+  with a post-hoc recheck of every count below.
+
+**Result: the pre-registered reader check FAILED, 1/3 equal** (all 2-min; no 20-s pair existed).
+
+| Pair | Result |
+|---|---|
+| TIC 152358293 s104 / `unknown_lightcurves/TIC_152358293.csv` | equal (17,297 rows, 24 columns) |
+| TIC 92352621 s1 / `known_lightcurves/WASP-94_B.csv` | not equal: 18,230 rows against 18,266 |
+| TIC 271164755 s74 / `known_lightcurves/Kepler-108.csv` | not equal: column `time` differs |
+
+All controls passed.
+
+**What the FAIL does and does not show.**
+- It is weak evidence about the reader. The cleanup deleted 6,792 of the 6,793 FITS it had verified as duplicates of a
+  CSV. The one it kept is the equal pair, which was protected. The two failing pairs are among the 4 FITS it could not
+  verify. So the sample was selected by nearly the same comparison as the test. The pre-registration did not note this.
+- **Post-hoc, for the two failures:** the CSVs appear to hold another target's light curve.
+  - `WASP-94_B.csv` is byte-identical to `WASP-94_A.csv` (md5 c11ea515), so it is not TIC 92352621's own curve.
+    training.csv has a row for each host.
+  - `Kepler-108.csv` has the FITS's cadences, SAP flux and centroids, but a different PDCSAP flux and time correction.
+    Its source is not identified. The neighbour TIC 271164763 is ruled out.
+  - A possible cause, not confirmed: `01_download_known.py` searches by host name and keeps the first hit.
+
+**Counts.**
+
+| | 2026-11-29 | 2026-12-19 |
+|---|---|---|
+| Cached FITS | 11,942 | 11,969 (27 new, 0 gone, 0 resized) |
+| 2-min / 20-s / TPF | 10,091 / 1,803 / 48 | 10,114 / 1,807 / 48 |
+| Pairs with a raw CSV | 5 | 32 |
+| Single-sector pairs, 2-min / 20-s | 3 / 0 | 25 / 4 |
+| DEV-star FITS, 2-min / 20-s / TPF | 1,443 / 371 / 6 | the same files |
+
+- The diskplan join and the independent pairing found the same 5 pairs on 2026-11-29.
+- P.5's 12 references: 8 at 2-min and 4 at 20-s, 62,985,600 bytes, all on the delete list and none cached.
+- The 2 multi-sector survivors (TIC 339269863 and TIC 2026380210, s101) are truncated files of 65,536 bytes. In the whole
+  cache, 698 FITS have a size that is not a multiple of 2,880 bytes, so they are truncated too (581 at 2-min, 75 at
+  20-s, 42 TPF).
+- The 27 new pairs come from the live service's retrain downloads, 2026-12-03 to 2026-12-17. 26 of them are
+  single-sector. **None has been tested.**
+
+**Proposal, not a decision** (`docs/cache_reader_ref.md`): P.7 uses the 26 new single-sector pairs (22 at 2-min, 4 at
+20-s). This needs no download, but the files must be protected from the next cleanup. The fallback is to download P.5's
+12 FITS again (63.0 MB), which needs the user's approval.
+
+**Code** (`code/experiments/cache_reader_ref/`, md5):
+- Pre-registered, unchanged since the commit: common.py fe4e0d7c, p5_compare.py 1902814c, controls.py 7471ad3b,
+  inventory.py 545c8035, reader_check.py 1f89f437.
+- Post-hoc: diagnose_failures.py cb19ef84, recheck_20261219.py 9b3d6e04.
+
+**Inputs** (md5): the 9 files listed in full in the pre-registration. All 9 are unchanged on 2026-12-19: test_v22.py
+4e6959a0, test_v22.txt 2a33a024, diskplan.py 58079a31, diskplan_fits.csv e2f066dc, csv_inventory.csv 80bf0ff9, delete
+list ef67dbfc, deletion log 605e7b3c, header extract 1554f486, split.csv d188e53d.
+
+**Wall time:** inventory 25 s, reader check 10 s, failure diagnostic 3 s, recheck 25 s. No TLS.
+
+**Not done:**
+- the reader check on the 26 new pairs;
+- any download or deletion;
+- any change to P.5, test_v22.py or the P.7 draft;
+- the choice of reference (backlog B25);
+- a search for other CSVs that hold another target's light curve.
+
+**Files** (gitignored): `data/0001-cache-reader-ref/`.
