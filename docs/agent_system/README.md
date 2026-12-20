@@ -55,4 +55,5 @@ Headless runs (launchd plus `claude -p`) wait until you approve a week of intera
 | A-0003 | `python3 tools/approve.py lock-model`; do it together with A-0004 |
 | A-0004 | restart the service (the time guard is checked), so the alert-only retrain code (D1) runs |
 | A-0005 | push |
-| A-0006 | re-authenticate `claude`, then run `tests/guard/redteam_e2e.py`. This is the end-to-end proof that Claude Code obeys the hook. |
+| A-0006 | already done: the end-to-end red team ran and passed on 2026-12-19 (`guard_tests.md`); reject it as done |
+| A-0007 | commit the label-watch rows appended to training.csv (verified; independent of the steps above) |

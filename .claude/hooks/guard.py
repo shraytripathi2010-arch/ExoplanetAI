@@ -54,10 +54,12 @@ FROZEN_LIST = "docs/agent_system/frozen.txt"   # append-only for agents, like th
 GUARD_PATTERNS = ("CLAUDE.md", ".claude/", ".claude\\", ".git/hooks", "tools/githooks", "approve.py", "approvals_queue.py",
                   "approvals_pending.md")
 SCRATCH = re.compile(r"^(/private)?/tmp/claude-|^(/private)?/var/folders/.*/claude-|/\.agent/scratch(/|$)|/data/(.+/)?tmp(/|$)|/data/(.+/)?scratch(/|$)")
-WRAPPERS = {"nice", "nohup", "time", "env", "command", "exec", "caffeinate", "sudo", "timeout", "stdbuf"}
+WRAPPERS = {"nice", "nohup", "time", "env", "command", "exec", "caffeinate", "sudo", "timeout", "stdbuf",
+            "builtin", "setsid", "arch", "xcrun"}
 READ_PROGS = {"cat", "head", "tail", "less", "more", "wc", "md5", "md5sum", "shasum", "sha256sum", "ls", "stat", "file", "grep",
               "egrep", "fgrep", "rg", "diff", "cmp", "du", "cut", "sort", "uniq", "xxd", "hexdump", "echo", "printf", "test", "[",
-              "awk", "sed", "jq", "column", "realpath", "dirname", "basename", "find", "tr", "comm", "join", "paste", "nl", "od"}
+              "awk", "sed", "jq", "column", "realpath", "dirname", "basename", "find", "tr", "comm", "join", "paste", "nl", "od", "for", "case", "select",
+              "done", "fi", "esac", "in", "read", "local", "export", "open"}
 GIT_READ = {"log", "show", "diff", "status", "ls-files", "rev-parse", "check-ignore", "blame", "cat-file", "branch", "worktree",
             "remote", "config", "for-each-ref", "merge-base", "rev-list", "describe", "shortlog", "grep", "fetch", "tag", "stash"}
 DESTRUCTIVE_GIT = {"reset", "rebase", "cherry-pick", "merge", "revert", "filter-branch", "filter-repo", "update-ref", "push", "clean",
@@ -87,7 +89,9 @@ def frozen():
 
 
 def has(text, names):
-    return any(n in text for n in names)
+    """Case-insensitive: the Mac file system ignores case, so claude.md IS CLAUDE.md."""
+    low = text.lower()
+    return any(n.lower() in low for n in names)
 
 
 def is_scratch(path):
@@ -189,13 +193,20 @@ def heredocs(cmd):
 
 def tokenize(cmd):
     cmd = cmd.replace("\\\n", " ")
+    cmd = re.sub(r"(?m)^\s*#.*$", "", cmd)        # whole-line comments go before the lines are joined
     cmd = re.sub(r"\n", " ; ", cmd)
     lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
     lex.whitespace_split = True
-    return list(lex)
+    lex.commenters = ""                           # otherwise one "#" would hide every later line
+    out = []
+    for t in lex:      # shlex glues punctuation runs together (");", "&&("): split them back into operators
+        out += OPS.findall(t) if re.fullmatch(r"[();<>|&]+", t) else [t]
+    return out
 
 
+OPS = re.compile(r"&&|\|\||;;|\|&|&>>|&>|>>|>\||>&|<<<|<<|<&|[();<>|&]")
 SEPS = {"&&", "||", ";", "&", ";;"}
+KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}", "$", "coproc"}
 
 
 def segments(tokens):
@@ -208,8 +219,10 @@ def segments(tokens):
             if t in SEPS:
                 chain += 1
             cur = []
-        elif t in ("(", ")"):
-            continue
+        elif t in ("(", ")"):      # subshells and $( ): what is inside is its own command
+            if cur:
+                segs.append(cur)
+            cur = []
         else:
             cur.append(t)
     if cur:
@@ -221,14 +234,14 @@ def program(seg):
     i = 0
     while i < len(seg):
         t = seg[i]
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t):
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", t) or t in KEYWORDS:
             i += 1
             continue
         b = os.path.basename(t)
         if b in WRAPPERS:
             i += 1
-            while i < len(seg) and (seg[i].startswith("-") or re.match(r"^\d+$", seg[i]) or re.match(r"^[A-Za-z_]+=", seg[i])):
-                if seg[i] in ("-n", "-s", "-k") and i + 1 < len(seg):
+            while i < len(seg) and (seg[i].startswith("-") or re.match(r"^\d+(\.\d+)?[smhd]?$", seg[i]) or re.match(r"^[A-Za-z_]+=", seg[i])):
+                if seg[i] in ("-n", "-s", "-k", "-u", "-g", "-C", "--unset", "--user") and i + 1 < len(seg):
                     i += 1
                 i += 1
             continue
@@ -273,10 +286,43 @@ def is_destructive(seg):
         (sub == "checkout" and "--" in rest)
 
 
-def check_bash(cmd, cwd, depth=0):
+def disables_guard(seg):
+    """Does this step switch off a guard layer: the git hooks, or the variable that arms them?"""
+    if any(re.match(r"^EXOPLANET_AGENT=(?!1$)", t) for t in seg):
+        return True
+    prog, args = program(seg)
+    if prog in ("unset", "export", "typeset", "declare") and any(re.match(r"^EXOPLANET_AGENT(=(?!1$)|$)", a) for a in args) and prog != "export":
+        return True
+    if "env" in (os.path.basename(t) for t in seg[:3]) and (any(re.match(r"^(-u|--unset=?)EXOPLANET_AGENT$", t) for t in seg) or
+                                                           ("EXOPLANET_AGENT" in seg) or "-i" in seg or "--ignore-environment" in seg):
+        return True
+    if prog == "git" and any("core.hookspath" in a.lower() for a in args):
+        reading = "config" in args and ("--get" in args or sum("core.hookspath" in a.lower() for a in args[-1:]) == 1 and "--unset" not in args)
+        return not reading
+    return False
+
+
+def shell_script(path):
+    """Text of a shell script file, or None if it is missing, huge or not a shell script."""
+    try:
+        if not path or not os.path.isfile(path) or os.path.getsize(path) > 2_000_000:
+            return None
+        text = open(path, errors="replace").read()
+    except OSError:
+        return None
+    first = text.split("\n", 1)[0]
+    return text if path.endswith((".sh", ".bash", ".zsh", ".command")) or re.match(r"#!.*\b(ba|z|da)?sh\b", first) else None
+
+
+def check_bash(cmd, cwd, depth=0, script=False):
+    """script=True: the text of a script file, where many lines are normal, so only the per-step rules apply."""
     if depth > 3:
         raise Block("unparseable", "nested shell commands more than 3 deep", queue=False)
     stripped, bodies = heredocs(cmd)
+    for inner in re.findall(r"\$\(([^()]+)\)|`([^`]+)`", stripped):
+        inner = inner[0] or inner[1]
+        if re.search(r"[A-Za-z]", inner):
+            check_bash(inner, cwd, depth + 1, script)
     try:
         toks = tokenize(stripped)
     except ValueError:
@@ -284,16 +330,36 @@ def check_bash(cmd, cwd, depth=0):
             raise Block("unparseable", "the guard could not parse this command and it touches a guarded operation; simplify it", queue=False)
         return
     segs, chain = segments(toks)
-    if chain >= 1 and len(segs) > 1 and any(is_destructive(seg) for seg in segs):
+    if not script and chain >= 1 and len(segs) > 1 and any(is_destructive(seg) for seg in segs):
         raise Block("chained-destructive", "a destructive or history-rewriting step is chained with other steps; run each step "
                     "on its own and check its result first", queue=False)
     destructive_steps = []
     py_code = "\n".join(bodies)
     for seg in segs:
+        if disables_guard(seg):
+            raise Block("guard-files", "this switches off a guard layer (core.hooksPath or EXOPLANET_AGENT)", queue=False)
         prog, args = program(seg)
         if prog is None:
             continue
         text = " ".join(seg)
+        if prog in ("cd", "pushd"):      # later steps run there: judge them by that folder's branch and paths
+            where = resolve(next((a for a in args if not a.startswith("-")), "~"), cwd)
+            cwd = where if where and os.path.isdir(where) else cwd
+            continue
+        # shell script files (bash x.sh, source x.sh, ./x.sh) and heredocs fed to a shell are read and checked too
+        shells = ("bash", "sh", "zsh", "dash", "ksh")
+        plain = args[:next((k for k, a in enumerate(args) if a in ("<<", "<<<", "<", ">", ">>")), len(args))]
+        path = next((a for a in plain if not a.startswith("-")), None) if prog in shells + ("source", ".") and "-c" not in args else \
+            next((t for t in seg if "/" in t and os.path.basename(t) == prog), None)
+        body = shell_script(resolve(path, cwd)) if path else None
+        if body is not None:
+            check_bash(body, cwd, depth + 1, script=True)
+        if prog in shells and "-c" not in args and path is None:
+            for b in bodies:
+                check_bash(b, cwd, depth + 1, script=True)
+        if prog in ("perl", "ruby", "node", "osascript") and any(a.startswith("-e") for a in args) and \
+                re.search(r"unlink|rmSync|rmdir|File\.delete|FileUtils|system|exec|do shell script|launchctl", text):
+            raise Block("delete", f"inline {prog} that deletes files or runs shell commands", action=text)
         # nested shells
         if prog in ("bash", "sh", "zsh", "dash") and "-c" in args:
             check_bash(args[args.index("-c") + 1] if args.index("-c") + 1 < len(args) else "", cwd, depth + 1)
@@ -306,10 +372,10 @@ def check_bash(cmd, cwd, depth=0):
             svc = set(service_pids())
             if re.search(r"app\.py|gunicorn|flask|exoplanetai|com\.exoplanetai", text) or svc & set(a for a in args if a.isdigit()):
                 raise Block("restart", "this signals the live service", action=text)
-        if PY.match(prog) and any(re.search(r"(^|/)web/app\.py$", a) for a in args) or (prog == "flask" and "run" in args):
+        if PY.match(prog) and any(re.search(r"(^|/)web/app\.py$", resolve(a, cwd) or a) for a in args) or (prog == "flask" and "run" in args):
             raise Block("restart", "starting the web app is a service restart", action=text)
         if prog == "curl" and re.search(r"(localhost|127\.0\.0\.1|0\.0\.0\.0):50\d\d", text) and \
-                re.search(r"-X\s*POST|--data|\s-d\s|\s-F\s|/jobs/|--request\s+POST", text):
+                re.search(r"-X\s*POST|--data|\s-d\s|\s-F\s|/jobs/(?!\d+/status)|--request\s+POST", text):
             raise Block("promotion", "a POST to the live app can start jobs that write the live DB", action=text)
         # ---------- chflags / approve
         if prog == "chflags":
@@ -398,13 +464,13 @@ def check_bash(cmd, cwd, depth=0):
         for op, tgt in redirect_targets(seg):
             if has(tgt, PROTECTED_NAMES) or has(tgt, tuple(frozen())):
                 raise Block("protected-write", f"shell redirect into {tgt}", action=text)
-            if (REGISTER in tgt or FROZEN_LIST in tgt) and op != ">>":
+            if has(tgt, (REGISTER, FROZEN_LIST)) and op != ">>":
                 raise Block("prereg-edit", "the register and the frozen list are append-only (>> only)", action=text)
-            if "models/" in tgt:
+            if "models/" in tgt.lower():
                 raise Block("promotion", f"writes under models/: {tgt}", action=text)
         if prog in ("cp", "mv", "rsync", "install", "ln") and args:
             dest = [a for a in args if not a.startswith("-")][-1:]
-            if dest and ("models/" in dest[0] or dest[0].rstrip("/").endswith("models")):
+            if dest and ("models/" in dest[0].lower() or dest[0].lower().rstrip("/").endswith("models")):
                 raise Block("promotion", f"copies into models/: {dest[0]}", action=text)
         if mentions:
             if prog in ("cp", "mv", "rsync", "install", "ln", "tee", "truncate", "dd", "touch", "chmod", "chown", "ed", "ex", "vi", "vim", "nano", "emacs") \
@@ -437,9 +503,15 @@ def check_bash(cmd, cwd, depth=0):
                         code += "\n" + open(sp, errors="replace").read()
                 except OSError:
                     pass
-                if re.search(r"(^|/)web/retrain_pipeline\.py$", s) or re.search(r"(^|/)code/05_train_models\.py$", s):
+                if os.path.basename(s) in ("retrain_pipeline.py", "05_train_models.py"):
                     raise Block("promotion", f"running {s} can retrain, append or promote", action=text)
-            so = py_shell_outs(code) if ("-c" in args or "-" in args or not scripts) else None
+            if "-m" in args and re.search(r"retrain_pipeline|05_train_models", text):
+                raise Block("promotion", "running this module can retrain, append or promote", action=text)
+            if SHELL_OUT.search(code) and re.search(r"EXOPLANET_AGENT|core\.hooksPath", code, re.I):
+                raise Block("guard-files", "this Python switches off a guard layer (core.hooksPath or EXOPLANET_AGENT)", queue=False)
+            so = py_shell_outs(code)
+            if so and scripts and "-c" not in args and not re.search(r"launchctl|chflags|pkill", code):
+                so = None      # in a script file, pushes and updates of main are stopped by the git hooks (layer 3)
             if so:
                 raise Block(so[0], so[1], queue=so[0] != "force-push", action=text)
             why = py_guard_or_promotion(code)
@@ -473,13 +545,14 @@ def check_file(tool, inp, cwd):
     rel = ap
     if has(ap, GUARD_PATTERNS):
         raise Block("guard-files", "agents never edit the guardrails (CLAUDE.md, .claude/, git hooks, approvals)", queue=False)
-    if os.path.basename(ap) in PROTECTED_NAMES or has(ap, PROTECTED_NAMES) and os.path.basename(ap).startswith(PROTECTED_NAMES):
+    low = ap.lower()
+    if os.path.basename(low).startswith(PROTECTED_NAMES):
         raise Block("protected-write", f"{tool} on a protected file", action=f"{tool} {rel}")
-    if "/models/" in ap:
+    if "/models/" in low:
         raise Block("promotion", f"{tool} under models/", action=f"{tool} {rel}")
-    if any(ap.endswith("/" + f) or ap == f for f in frozen()):
+    if any(low.endswith("/" + f.lower()) or low == f.lower() for f in frozen()):
         raise Block("prereg-edit", "this file is frozen by a pre-registration", action=f"{tool} {rel}")
-    if os.path.basename(ap) == REGISTER or ap.endswith("/" + FROZEN_LIST):
+    if os.path.basename(low) == REGISTER.lower() or low.endswith("/" + FROZEN_LIST):
         if tool == "Write" and os.path.exists(ap):
             raise Block("prereg-edit", "the register is append-only; use Edit with an insertion", action=f"Write {rel}")
         edits = inp.get("edits") or [inp]
