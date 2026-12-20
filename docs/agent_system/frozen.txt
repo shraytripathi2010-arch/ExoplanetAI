@@ -1,0 +1,8 @@
+# Files frozen by a registered pre-registration (relative paths, matched as suffixes).
+# Agents may read them but never edit them; changes need a dated amendment approved by the user.
+# Append-only for agents (the guard allows insertions and >> only): the worker appends each new pre-registered file
+# in its task branch; the reviewer checks it did; only the user may remove a line (an approved amendment).
+code/cleaning_v21.py
+code/cleaning_v22.py
+docs/recurrence_gate_prereg.md
+docs/recurrence_gate_frozen.json
