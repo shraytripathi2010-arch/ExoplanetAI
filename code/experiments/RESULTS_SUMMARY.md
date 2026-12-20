@@ -20684,3 +20684,12 @@ list ef67dbfc, deletion log 605e7b3c, header extract 1554f486, split.csv d188e53
 - a search for other CSVs that hold another target's light curve.
 
 **Files** (gitignored): `data/0001-cache-reader-ref/`.
+
+**Correction (2026-12-19, after review).** Two statements in this entry change. The result does not.
+- **Truncated files: 700, not 698** (581 at 2-min, 75 at 20-s, 44 TPF). The 2,880-byte rule missed 2 TPFs that were cut at
+  a block boundary: `tess2021014023720-s0034-0000000456871289-0204-s_tp.fits` and
+  `tess2020020091053-s0021-0000000082204610-0167-s_tp.fits`. The new count compares each file's size with the size its own
+  headers declare.
+- **Whose curve the WASP-94 files hold: WASP-94 A's.** Two identical files do not show this on their own. The cleanup's
+  delete list does: it had verified `WASP-94_A.csv` against TIC 92352620's own FITS (s1, 18,181 of 18,181 good cadences).
+  `WASP-94_B.csv` is byte-identical to it, so it holds A's light curve, not B's.

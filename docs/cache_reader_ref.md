@@ -32,18 +32,21 @@ Sources: `inventory.txt`, `reader_check.txt` and `diagnose_failures.txt` (2026-1
   note this.
 
 **The two failures look like CSVs taken from another target** (post-hoc).
-- `WASP-94_B.csv` is byte-identical to `WASP-94_A.csv`, so it is not an export of TIC 92352621's own FITS.
+- `WASP-94_B.csv` is byte-identical to `WASP-94_A.csv`, which the cleanup had verified against TIC 92352620's own FITS
+  (18,181 of 18,181 good cadences). So it holds WASP-94 A's light curve, not B's.
 - `Kepler-108.csv` has the same cadences, SAP flux and centroids as the FITS. Its PDCSAP flux and barycentric
   correction differ, as they would if the same pixels had been processed for a slightly different target position.
   Which target is not known. The neighbour TIC 271164763 is ruled out: it is 193 arcsec away, and its time correction
   fits worse.
-- `code/01_download_known.py` searches by host name and keeps the first hit, which could cause both. This was not
-  confirmed.
+- The cause was not confirmed. `code/01_download_known.py` searches by host name and keeps the first hit, which could
+  explain these two. It cannot be the only cause, because a file downloaded by TIC number has the same problem (see A2).
 
 **The cache has changed since.** It held 11,942 FITS on 2026-11-29 and holds 11,969 on 2026-12-19.
 - None is gone, and none changed size.
 - The 27 new FITS all pair with new CSVs in `data/retrain_pipeline/raw/`. Of these pairs, 26 are single-sector. The
   other, TIC 43868600 s98, spans 57 d.
+- The service also wrote 2 other raw CSVs, TIC 284700791 and TIC 453972375. They are 3.3-min data from TESS-SPOC FITS,
+  which are cached in a separate folder. P.5's test covers only 2-min and 20-s files, so they cannot pair.
 
 ## The options
 
@@ -64,8 +67,11 @@ Sources: `inventory.txt`, `reader_check.txt` and `diagnose_failures.txt` (2026-1
 ### A2. The pairs created since the cleanup
 - **Tests:** the same thing as P.5's test, on 26 pairs from 22 sectors (1 to 92).
 - **Why these pairs are fair:** they are every single-sector pair whose CSV is in `data/retrain_pipeline/raw/`. The
-  rule uses no result. The retrain pipeline searches by TIC number, not by host name, so the WASP-94 problem should not
-  arise.
+  rule uses no result.
+- **Could a CSV hold the wrong star?** The retrain pipeline searches by TIC number, but that does not guarantee the right
+  star: its `TIC_666567477.csv` is byte-identical to `TIC_27244707.csv`. For these 26 pairs the risk is low: the 27 new
+  FITS and the 27 new 2-min and 20-s CSVs match one to one by TIC, cadence and time. If a pair fails when the test is
+  run, first check whether the CSV holds another star's curve. The failure still counts.
 - **Separation:** none of the 26 TICs is in `split.csv`.
 - **Cannot catch:** an error that the service and the harness share. Both use lightkurve 2.6.0, and the CSVs were
   written only weeks ago. P.5's test had the same limit.

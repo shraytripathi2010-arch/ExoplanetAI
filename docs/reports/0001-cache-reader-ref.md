@@ -10,6 +10,9 @@ references with no download, if they are protected.
 Branch `task/0001-cache-reader-ref`, cut from main 2009e9cf, which has not moved. Sources below are in
 `data/0001-cache-reader-ref/` (gitignored) unless another path is given.
 
+**Corrected 2026-12-19 after review** (`docs/reviews/0001-cache-reader-ref.md`): the truncated-file count, whose curve the
+WASP-94 files hold, the hosts that share a CSV, and the omissions it listed. No result changed, and nothing registered was rerun.
+
 ## What was done
 
 | Part | When | Outcome |
@@ -20,6 +23,9 @@ Branch `task/0001-cache-reader-ref`, cut from main 2009e9cf, which has not moved
 | Failure diagnostic (post-hoc) | 2026-11-29 20:56:57 | what differs in the two failures |
 | Recheck (post-hoc) | 2026-12-19 | counts re-derived; 27 new pairs found |
 | 4 and 5, memo, register and report | 2026-12-19 | `docs/cache_reader_ref.md`, and the last section of `RESULTS_SUMMARY.md` |
+
+**Part 0's check for running TLS processes:** whether it was made on 2026-11-29 was not recorded. On 2026-12-19, before
+the recheck, `agent_loop.py status` showed 0 TLS-like processes and the TLS lock free.
 
 A first worker ran Parts 0 to 3 and stopped at a usage limit. A second worker checked that work and finished the task.
 
@@ -49,6 +55,7 @@ result itself stands as registered.
 |---|---|---|
 | Cached FITS | 11,942 | 11,969 (27 new, 0 gone, 0 resized) |
 | Surviving pairs | 3 single-sector, 2 multi-sector | the same 5, all still cached |
+| Raw CSVs newer than `diskplan_fits.csv` (staleness) | 0 | 29, all from the retrain pipeline |
 | Pairs added since | not applicable | 27; 26 single-sector (22 at 2-min, 4 at 20-s) |
 | DEV-star FITS | 1,443 at 2-min, 371 at 20-s, 6 TPF | the same files |
 | P.5's 12 references | 62,985,600 bytes, none cached | the same |
@@ -65,16 +72,42 @@ result itself stands as registered.
 Problems found:
 1. **The pre-registration missed the selection problem** described above.
 2. **The inventory did not notice truncated files.** The two multi-sector survivors are 65,536 bytes each. Across the
-   cache, 698 FITS are truncated by size. The check was not affected, because the three tested files are whole.
+   cache, 700 FITS are truncated: 581 at 2-min, 75 at 20-s and 44 TPF. The check was not affected, because the three
+   tested files are whole.
+   - The recheck found only 698, because its rule (size not a multiple of 2,880 bytes) misses a file cut at a block
+     boundary. The review compared each size with what the file's own headers declare, and the second worker reproduced
+     its count.
+   - The two missed files are `tess2021014023720-s0034-0000000456871289-0204-s_tp.fits` (176,947,200 bytes of at least
+     337,812,480) and `tess2020020091053-s0021-0000000082204610-0167-s_tp.fits` (583,925,760 of at least 837,573,120).
+   - No DEV light curve and none of the 26 proposed files is truncated.
 3. **The diagnostic listed the differences but gave no cause.** The recheck adds one: `WASP-94_B.csv` is byte-identical to
-   `WASP-94_A.csv`. For `Kepler-108.csv`, the second worker's first guess, TIC 271164763, was tested and ruled out.
+   `WASP-94_A.csv`, which the cleanup had verified against TIC 92352620's own FITS. So it holds WASP-94 A's curve. For
+   `Kepler-108.csv`, the second worker's first guess, TIC 271164763, was tested and ruled out.
 4. **Not recorded:** whether the 2026-11-29 runs used `nice` and `OMP_NUM_THREADS=1`. The recheck did.
 
 ## For the backlog
 
-- **training.csv has rows for both WASP-94_A and WASP-94_B, made from the same light curve.** Other hosts could have the
-  same problem, because `01_download_known.py` searches by name and keeps the first hit. Nobody has searched for them.
-- **The 698 truncated FITS** would fail or mislead anything that reads their flux.
+- **Five pairs of training.csv hosts share one raw CSV.** The review found them, and the second worker reproduced the
+  search: all 5,679 hosts' raw CSVs in the known, negative and retrain folders, compared by size and then md5.
+
+  | Hosts | Label | Split | Whose curve |
+  |---|---|---|---|
+  | WASP-94_A / WASP-94_B | 1 / 1 | train / train | A's (cleanup) |
+  | HD_41004_A / HD_41004_B | 1 / 1 | train / train | A's (cleanup) |
+  | 55_Cnc / 55_Cnc_B | 1 / 1 | train / train | 55 Cnc's (cleanup) |
+  | TIC_27244707 / TIC_666567477 | 0 / 0 | train / train | TIC 27244707's (cleanup) |
+  | OGLE-2005-BLG-071L / OGLE-2008-BLG-092L | 1 / 1 | **test / train** | not known; both map to TIC 1413056150 |
+
+  - **Split:** from `split_by_host` in `code/05_train_models.py`. The OGLE pair straddles the frozen train/test split, but
+    neither row has a TLS result (no period, SDE 0). TIC_666567477 was added after the freeze, and the host-name hash puts
+    it in train.
+  - **The paired rows are not all copies.** The WASP-94, HD_41004 and 55_Cnc rows differ in period and SDE, although each
+    pair shares a curve.
+  - **Cause:** not known. The name search in `01_download_known.py` cannot explain TIC_666567477, which the retrain pipeline
+    downloaded by TIC number.
+  - **Limit:** this finds only duplicated files. A wrong star's curve that appears once, like Kepler-108's, would not show.
+  - The planner should add a backlog item for these training rows.
+- **The 700 truncated FITS** would fail or mislead anything that reads their flux.
 - **The housekeeper's reference check** needs the memo's protection list. The 26 new FITS duplicate CSVs, so the next
   cleanup would propose deleting them.
 
