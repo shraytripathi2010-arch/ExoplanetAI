@@ -6,3 +6,7 @@ code/cleaning_v21.py
 code/cleaning_v22.py
 docs/recurrence_gate_prereg.md
 docs/recurrence_gate_frozen.json
+docs/prereg/0002-shared-curve-leakage.md
+code/shared_curves.py
+code/experiments/shared_curve_leakage/detect.py
+code/experiments/shared_curve_leakage/measure.py

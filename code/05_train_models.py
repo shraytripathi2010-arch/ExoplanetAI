@@ -153,6 +153,10 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_PATH = os.path.join(SCRIPT_DIR, "..", "data", "training_dataset", "training.csv")
 SPLIT_MANIFEST_PATH = os.path.join(SCRIPT_DIR, "..", "data", "training_dataset",
                                     "split_manifest.json")
+# host -> fingerprint of its raw light curve (code/shared_curves.py). Hosts with
+# equal fingerprints hold the same curve and must never be split across train/test.
+SHARED_CURVES_PATH = os.path.join(SCRIPT_DIR, "..", "data", "training_dataset",
+                                  "shared_curves.csv")
 MODELS_DIR = os.path.join(SCRIPT_DIR, "..", "models")
 TABLES_DIR = os.path.join(SCRIPT_DIR, "..", "results", "tables")
 FIGURES_DIR = os.path.join(SCRIPT_DIR, "..", "results", "figures")
@@ -514,7 +518,48 @@ def plot_feature_importance(model_name, pipeline, path, X_test=None, y_test=None
     return True
 
 
-def split_by_host(df):
+def load_shared_curves():
+    """{host: raw-curve fingerprint}, in training.csv order. A missing file gives
+    {} and a printed warning: the split then cannot see shared curves at all."""
+    if not os.path.exists(SHARED_CURVES_PATH):
+        print(f"WARNING: {os.path.basename(SHARED_CURVES_PATH)} is missing -- stars that share one raw "
+              f"light curve can land on both sides of the split.")
+        return {}
+    d = pd.read_csv(SHARED_CURVES_PATH, dtype=str)
+    return {h: c for h, c in zip(d["host"], d["curve"])}
+
+
+def _shared_curve_sides(df, hash_side, test_hosts, train_hosts, extra_curves):
+    """{host: "test" | "train" | "neither"} for every host that shares its raw
+    curve with another host (see split_by_host for the rules)."""
+    curves = load_shared_curves()
+    for h in df["host"]:        # training.csv order, so a later arrival never moves an earlier one
+        if h not in curves and (extra_curves or {}).get(h):
+            curves[h] = extra_curves[h]
+    unknown = [h for h in df["host"] if h not in curves]
+    if unknown:
+        print(f"WARNING: {len(unknown)} star(s) have no raw-curve fingerprint, so a shared light curve "
+              f"would go unseen for them: {', '.join(map(str, unknown[:5]))}{' ...' if len(unknown) > 5 else ''}")
+
+    groups = {}
+    for h, c in curves.items():
+        if isinstance(c, str):
+            groups.setdefault(c, []).append(h)
+    sides = {}
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        in_test = [h for h in members if h in test_hosts]
+        in_train = [h for h in members if h in train_hosts]
+        if in_test and in_train:
+            sides.update({h: "test" if h in test_hosts else "neither" for h in members})
+        else:
+            side = "test" if in_test else "train" if in_train else hash_side(members[0])
+            sides.update({h: side for h in members})
+    return sides
+
+
+def split_by_host(df, shared_curves=True, extra_curves=None):
     """Splits train/test by STABLE STAR ID, not by row position.
 
     BUG FIXED (found by an audit that compared the split's actual membership
@@ -548,6 +593,18 @@ def split_by_host(df):
     hosts only. Any figure meant to be compared against the project's history
     -- the 0.9031 headline above all -- must use that mask, not the growing
     test set, or it is comparing different populations.
+
+    **Stars that hold the same raw light curve stay together (2026-12-19, task
+    0002).** Two names can share one downloaded curve (the components of a
+    binary, for example), and the manifest had put one such pair on both sides.
+    Groups come from shared_curves.csv, plus `extra_curves` ({host: fingerprint})
+    for stars added after that file was built:
+      - manifest members on one side only: the new members take that side;
+      - new members only: all take the hash side of the first in training.csv order;
+      - manifest members on both sides: the manifest TEST rows stay, and every
+        other member is in NEITHER mask.
+    So `train_mask` is NOT `~test_mask`: always use both returned masks.
+    Pass shared_curves=False to reproduce a result registered before that date.
     """
     import hashlib
 
@@ -556,23 +613,34 @@ def split_by_host(df):
     test_hosts = set(manifest["test_hosts"])
     train_hosts = set(manifest["train_hosts"])
 
-    def side(host):
-        if host in test_hosts:
-            return "test"
-        if host in train_hosts:
-            return "train"
+    def hash_side(host):
         digest = hashlib.md5(str(host).encode("utf-8")).hexdigest()
         cut = int(POST_FREEZE_TEST_FRACTION * 10000)
         return "test" if (int(digest[:8], 16) % 10000) < cut else "train"
 
+    grouped = (_shared_curve_sides(df, hash_side, test_hosts, train_hosts, extra_curves)
+               if shared_curves else {})
+
+    def side(host):
+        if host in grouped:
+            return grouped[host]
+        if host in test_hosts:
+            return "test"
+        if host in train_hosts:
+            return "train"
+        return hash_side(host)
+
     sides = df["host"].map(side)
     n_new = int((~df["host"].isin(test_hosts | train_hosts)).sum())
     is_test = (sides == "test").to_numpy()
+    is_train = (sides == "train").to_numpy()
+    n_neither = int((~is_test & ~is_train).sum())
     policy = (f"stable hash, {POST_FREEZE_TEST_FRACTION:.0%} to test")
-    print(f"Split by star ID (frozen manifest): {int((~is_test).sum())} train / "
+    print(f"Split by star ID (frozen manifest): {int(is_train.sum())} train / "
           f"{int(is_test.sum())} test"
-          + (f"  [{n_new} post-manifest star(s) {policy}]" if n_new else ""))
-    return ~is_test, is_test
+          + (f"  [{n_new} post-manifest star(s) {policy}]" if n_new else "")
+          + (f"  [{n_neither} in neither: same raw curve as a frozen test star]" if n_neither else ""))
+    return is_train, is_test
 
 
 def frozen_test_mask(df):
